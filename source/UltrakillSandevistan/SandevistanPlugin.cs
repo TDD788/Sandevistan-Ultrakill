@@ -1,0 +1,3558 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using BepInEx;
+using BepInEx.Configuration;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace UltrakillSandevistan;
+
+[BepInPlugin("com.example.ultrakill.sandevistan", "Sandevistan", "2.36.1")]
+[BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
+[DefaultExecutionOrder(10000)]
+public class SandevistanPlugin : BaseUnityPlugin
+{
+	public const string PluginGuid = "com.example.ultrakill.sandevistan";
+
+	public const string PluginName = "Sandevistan";
+
+	public const string PluginVersion = "2.36.1";
+
+	internal static bool IsActive;
+	private static SandevistanPlugin _instance;
+
+	internal static float PlayerDeltaFactor = 0.95f;
+	internal static float PlayerFixedDeltaFactor = 0.95f;
+
+	private const float TimeEpsilon = 0.0001f;
+
+	internal static float PlayerDeltaTime
+	{
+		get
+		{
+			if (!IsActive)
+			{
+				return Time.deltaTime;
+			}
+
+			if (Time.timeScale <= TimeEpsilon)
+			{
+				return 0f;
+			}
+
+			return Time.inFixedTimeStep
+				? Time.fixedUnscaledDeltaTime * PlayerFixedDeltaFactor
+				: Time.unscaledDeltaTime * PlayerDeltaFactor;
+		}
+	}
+
+	internal static float PlayerFixedDeltaTime => !IsActive
+		? Time.fixedDeltaTime
+		: Time.timeScale <= TimeEpsilon
+			? 0f
+			: Time.fixedUnscaledDeltaTime * PlayerFixedDeltaFactor;
+
+	internal static float PlayerTimeScale => !IsActive
+		? Time.timeScale
+		: Time.timeScale <= TimeEpsilon ? 0f : PlayerFixedDeltaFactor;
+
+	internal static MonoBehaviour CoroutineRunner => _instance;
+
+	private float _playerTime;
+	private float _playerWeaponTime;
+
+	// Absolute player-clock time, for mods that animate with Time.time/fixedTime.
+	internal static float PlayerTime => !IsActive || _instance == null ? Time.time : _instance._playerTime;
+	internal static float PlayerFixedTime => !IsActive || _instance == null ? Time.fixedTime : _instance._playerTime;
+
+	// Armament always runs at real-time 1.0, independently of movement and
+	// cyberpsychosis ratios. Pausing the game still freezes these values.
+	internal static float PlayerWeaponDeltaTime => !IsActive
+		? Time.deltaTime
+		: Time.timeScale <= TimeEpsilon
+			? 0f
+			: Time.inFixedTimeStep ? Time.fixedUnscaledDeltaTime : Time.unscaledDeltaTime;
+
+	internal static float PlayerWeaponFixedDeltaTime => !IsActive
+		? Time.fixedDeltaTime
+		: Time.timeScale <= TimeEpsilon ? 0f : Time.fixedUnscaledDeltaTime;
+
+	internal static float PlayerWeaponTimeScale => !IsActive
+		? Time.timeScale
+		: Time.timeScale <= TimeEpsilon ? 0f : 1f;
+
+	internal static float PlayerWeaponTime => !IsActive || _instance == null
+		? Time.time
+		: _instance._playerWeaponTime;
+
+	internal static float PlayerWeaponFixedTime => !IsActive || _instance == null
+		? Time.fixedTime
+		: _instance._playerWeaponTime;
+
+	internal static bool IsCyberpsychosis => _instance != null && _instance._cyberpsychosisActive;
+
+	internal static float EnemyPlayerClockMultiplier => IsCyberpsychosis ? 0.5f : 1f;
+
+	internal static float EnemySpawnChance => _instance != null
+		? Mathf.Clamp01(_instance._enemySandevistanChance.Value)
+		: 0.10f;
+
+	internal static bool EnemySandevistanEnabled => _instance != null && _instance._enemySandevistanEnabled.Value;
+
+	internal static float WorldTimeRatio
+	{
+		get
+		{
+			if (_instance == null || !IsActive || _instance._origTimeScale <= TimeEpsilon)
+			{
+				return 1f;
+			}
+			return Mathf.Max(0.0001f, Time.timeScale / _instance._origTimeScale);
+		}
+	}
+
+	internal static void LogInfo(string message)
+	{
+		if (_instance != null)
+		{
+			_instance.Logger.LogInfo("[Sandevistan] " + message);
+		}
+	}
+
+	internal static float PlayerToWorldSpeedFactor => !IsActive || Time.timeScale <= TimeEpsilon
+		? 1f
+		: PlayerFixedDeltaFactor / Time.timeScale;
+
+	internal static bool DebugLogging => _instance != null && _instance._debugLog != null && _instance._debugLog.Value;
+
+	internal static void LogDebug(string message)
+	{
+		if (DebugLogging)
+		{
+			_instance.Logger.LogInfo("[Sandevistan] " + message);
+		}
+	}
+
+	private ConfigEntry<KeyCode> _toggleKey;
+
+	private ConfigEntry<float> _targetTimeScale;
+
+	private ConfigEntry<float> _playerSpeedFactor;
+
+	private ConfigEntry<bool> _debugLog;
+
+	private ConfigEntry<bool> _visualsEnabled;
+
+	private ConfigEntry<bool> _afterimagesEnabled;
+
+	private ConfigEntry<bool> _worldEffectsEnabled;
+
+	private ConfigEntry<bool> _temporalFilterEnabled;
+
+	private ConfigEntry<bool> _hudEnabled;
+
+	private ConfigEntry<bool> _enemySandevistanEnabled;
+	private ConfigEntry<float> _enemySandevistanChance;
+
+	private ConfigEntry<bool> _cyberpsychosisEnabled;
+	private ConfigEntry<float> _cyberpsychosisChance;
+	private ConfigEntry<float> _cyberpsychosisPlayerSpeed;
+	private ConfigEntry<float> _cyberpsychosisDuration;
+
+	private ConfigEntry<float> _maxEnergySeconds;
+
+	private ConfigEntry<float> _rechargeSeconds;
+
+	private ConfigEntry<float> _trailInterval;
+
+	private ConfigEntry<float> _fadeDuration;
+
+	private ConfigEntry<int> _maxGhosts;
+
+	private ConfigEntry<float> _ghostSpacing;
+
+	private ConfigEntry<float> _ghostOpacity;
+
+	private ConfigEntry<float> _ghostIntensity;
+
+	private ConfigEntry<float> _ghostFadeExponent;
+
+	private ConfigEntry<float> _ghostOffsetX;
+	private ConfigEntry<float> _ghostOffsetY;
+	private ConfigEntry<float> _ghostOffsetZ;
+	private ConfigEntry<float> _ghostPitch;
+	private ConfigEntry<float> _ghostYaw;
+	private ConfigEntry<float> _ghostRoll;
+	private ConfigEntry<float> _ghostScale;
+
+	private ConfigEntry<string> _trailColor1;
+	private ConfigEntry<string> _trailColor2;
+	private ConfigEntry<string> _trailColor3;
+	private ConfigEntry<string> _trailColor4;
+
+	private ConfigEntry<float> _sfxVolume;
+	private ConfigEntry<float> _activationFlashIntensity;
+	private ConfigEntry<float> _cameraFovIntensity;
+	private ConfigEntry<int> _visualQuality;
+	private ConfigEntry<float> _temporalFilterStrength;
+	private ConfigEntry<float> _cameraClearance;
+
+	private ConfigEntry<string> _temporalFilterColor;
+	private ConfigEntry<string> _worldAmbientColor;
+	private ConfigEntry<string> _activationFlashColor;
+	private ConfigEntry<string> _hudAccentColor;
+
+	private Color _temporalFilterTint = new Color(0.08f, 0.68f, 1f, 1f);
+	private Color _worldAmbientTint = new Color(0.015f, 0.1f, 0.17f, 1f);
+	private Color _activationFlashTint = new Color(0.12f, 0.95f, 1f, 1f);
+	private Color _hudAccentTint = new Color(0.2f, 0.98f, 1f, 1f);
+
+	private GameObject _player;
+
+	private float _nextGhostTime;
+
+	private Vector3 _lastGhostPos;
+	private Vector3 _lastMotionSamplePos;
+	private float _lastMotionSampleTime;
+
+	private Shader _ghostShader;
+
+	private Renderer[] _playerRenderers;
+
+	private Camera _playerCamera;
+
+	private Transform _playerModelRoot;
+
+	private bool _ghostCaptureLogged;
+
+	private readonly Dictionary<SkinnedMeshRenderer, bool> _ghostSkinStates =
+		new Dictionary<SkinnedMeshRenderer, bool>();
+
+	private readonly List<GhostSnapshot> _activeGhosts = new List<GhostSnapshot>();
+
+	private readonly Stack<GhostSnapshot> _ghostPool = new Stack<GhostSnapshot>();
+
+	private readonly Dictionary<Material, Material> _ghostMaterialCache = new Dictionary<Material, Material>();
+
+	private readonly Dictionary<Animator, AnimatorTimingState> _playerAnimatorTiming =
+		new Dictionary<Animator, AnimatorTimingState>();
+
+	private float _nextPlayerAnimatorScan;
+
+	private Material _defaultGhostMaterial;
+
+	private Color _origAmbientLight;
+	private Color _origAmbientSkyColor;
+	private Color _origAmbientEquatorColor;
+	private Color _origAmbientGroundColor;
+
+	private bool _worldShiftApplied;
+
+	private float _activationStartedAt;
+	private float _deactivationStartedAt;
+	private float _cameraFovAppliedOffset;
+	private bool _cameraFovModified;
+
+	private float _energyRemaining;
+
+	private bool _warnedSnapshotFailure;
+
+	private Harmony _harmony;
+
+	private bool _playerPatched;
+	private bool _playerPatchAttempted;
+	private bool _newMovementPatched;
+	private bool _speedometerPatched;
+	private bool _groundStatePatched;
+	private bool _playerPatchUnavailableLogged;
+	private bool _timestopperHooksInstalled;
+	private float _nextTimestopperHookRetryTime;
+	private Camera _temporalFilterCamera;
+	private TemporalCameraFilter _temporalCameraFilter;
+	private bool _ownsTemporalCameraFilter;
+	private GUIStyle _hudTitleStyle;
+	private GUIStyle _hudTextStyle;
+	private GUIStyle _activationStyle;
+
+	private float _origTimeScale = 1f;
+
+	private float _origFixedDelta = 0.02f;
+
+	private float _appliedTimeScale;
+
+	private float _appliedFixedDelta;
+
+	private bool _hasAppliedTimeSettings;
+
+	private Camera _cameraFovTarget;
+
+	private Color _lastAppliedAmbientLight;
+
+	private Color _lastAppliedAmbientSkyColor;
+
+	private Color _lastAppliedAmbientEquatorColor;
+
+	private Color _lastAppliedAmbientGroundColor;
+
+	private static readonly Color[] Palette = new Color[4]
+	{
+		new Color(0.04f, 0.95f, 1f, 1f),
+		new Color(0.05f, 1f, 0.62f, 1f),
+		new Color(0.08f, 0.32f, 1f, 1f),
+		new Color(0.24f, 1f, 0.32f, 1f)
+	};
+
+	private static readonly int ColorPropertyId = Shader.PropertyToID("_Color");
+
+	private static readonly int BaseColorPropertyId = Shader.PropertyToID("_BaseColor");
+
+	private AudioSource _audio;
+	private AudioSource _activeAudio;
+
+	private AudioClip _startClip;
+
+	private AudioClip _endClip;
+	private AudioClip _activeClip;
+
+	private AudioClip _cyberpsychosisClip;
+
+	private bool _cyberpsychosisActive;
+	private bool _cyberpsychosisAudioPaused;
+	private bool _cyberpsychosisAudioStarted;
+	private ConfigEntry<bool> _sourceBhopEnabledEntry;
+	private bool _sourceBhopOriginalEnabled;
+	private bool _sourceBhopSuspended;
+	private float _nextPatchRetryTime;
+	private static readonly string[] PlayerWeaponTypeNames =
+	{
+		"WeaponCharges",
+		"GunControl",
+		"Revolver",
+		"ShotgunHammer",
+		"Shotgun",
+		"Nailgun",
+		"RocketLauncher",
+		"Railcannon",
+		"FistControl",
+		"Punch"
+	};
+
+	// Camera and screen-space feedback belongs to the player's own clock too:
+	// railcannon zoom and the white parry/damage flashes otherwise linger ~100x.
+	private static readonly string[] PlayerFeedbackTypeNames =
+	{
+		"CameraController",
+		"FlashImage",
+		// TimeController hides the parry flash with Invoke("HideFlash", delay) and
+		// restores hit-stop from a WaitForSeconds coroutine. Both used the world
+		// clock, so the white flash and the hit-stop lingered ~100x too long.
+		"TimeController",
+		// HUD meters and other player-facing fades.
+		"StaminaMeter",
+		"HealthBar",
+		"StyleHUD",
+		"PowerUpMeter",
+		"RailcannonMeter",
+		"HeatResistance",
+		"ScreenBlood",
+		"FlashingText",
+		"HudMessage",
+		"HudMessageReceiver",
+		"ImageFadeIn",
+		"ScaleNFade",
+		"PooledSplash",
+		"LevelNamePopup",
+		"Crosshair",
+		"HudOpenEffect",
+		"FadeOutBars"
+	};
+
+	private sealed class GhostPart
+	{
+		public Renderer SourceRenderer;
+		public Transform SourceTransform;
+		public SkinnedMeshRenderer SourceSkinnedRenderer;
+		public Transform SnapshotTransform;
+		public MeshFilter SnapshotMeshFilter;
+		public MeshRenderer SnapshotRenderer;
+		public Mesh BakedMesh;
+		public MaterialPropertyBlock PropertyBlock;
+		public bool CapturedVisible;
+	}
+
+	private sealed class GhostSnapshot
+	{
+		public GameObject Root;
+		public readonly List<GhostPart> Parts = new List<GhostPart>();
+		public float SpawnedAt;
+		public float Lifetime;
+		public float Age;
+		public float MotionIntensity;
+	}
+
+	private sealed class AnimatorTimingState
+	{
+		public AnimatorUpdateMode OriginalUpdateMode;
+		public float OriginalSpeed;
+		public AnimatorUpdateMode LastAppliedUpdateMode;
+		public float LastAppliedSpeed;
+		public AnimatorCullingMode OriginalCullingMode;
+		public AnimatorCullingMode LastAppliedCullingMode;
+	}
+
+	private void Awake()
+	{
+		_instance = this;
+		_toggleKey = Config.Bind<KeyCode>("Controls", "ToggleKey", KeyCode.Y,
+			"Activation key. This entry is available in Configgy and BepInEx configuration tools.");
+		_targetTimeScale = Config.Bind<float>("Time", "EnemyWorldRatio", 0.01f,
+			new ConfigDescription("World time ratio while Sandevistan is active.", new AcceptableValueRange<float>(0.01f, 0.9f)));
+		_playerSpeedFactor = Config.Bind<float>("Time", "PlayerSpeedRatio", 0.95f,
+			new ConfigDescription("Player temporal rate only. Does not change jump force, gravity, acceleration, or movement physics parameters.", new AcceptableValueRange<float>(0.4f, 1f)));
+		_debugLog = Config.Bind<bool>("Debug", "DebugLog", false, "Log diagnostic movement and timing information.");
+		_visualsEnabled = Config.Bind<bool>("Visuals", "Enabled", true, "Master switch for Sandevistan visual effects.");
+		_afterimagesEnabled = Config.Bind<bool>("Trail", "Enabled", true, "Enable the player afterimage trail.");
+		_worldEffectsEnabled = Config.Bind<bool>("Visuals", "WorldEffects", true, "Enable the subtle ambient color pulse.");
+		_temporalFilterEnabled = Config.Bind<bool>("Visuals", "TemporalFilterEnabled", true, "Enable the camera-space temporal perception filter.");
+		_hudEnabled = Config.Bind<bool>("HUD", "Enabled", true, "Show the compact Sandevistan energy indicator.");
+		_enemySandevistanEnabled = Config.Bind<bool>("Enemies", "SandevistanEnabled", true,
+			"Allow enemies permanently designated at spawn to use their own Sandevistan while the player's is active.");
+		_enemySandevistanChance = Config.Bind<float>("Enemies", "SandevistanChance", 0.10f,
+			new ConfigDescription("One OS-entropy roll when each enemy spawns (0.10 = 10%). The result is kept for that enemy's lifetime and is never rerolled on activation.", new AcceptableValueRange<float>(0f, 1f)));
+		_cyberpsychosisEnabled = Config.Bind<bool>("Cyberpsychosis", "Enabled", true,
+			"Rare cyberpsychosis event when activating Sandevistan.");
+		_cyberpsychosisChance = Config.Bind<float>("Cyberpsychosis", "Chance", 0.05f,
+			new ConfigDescription("Probability of cyberpsychosis on each activation (0.05 = 5%).", new AcceptableValueRange<float>(0f, 1f)));
+		_cyberpsychosisPlayerSpeed = Config.Bind<float>("Cyberpsychosis", "PlayerSpeedRatio", 1.15f,
+			new ConfigDescription("Player temporal rate during cyberpsychosis.", new AcceptableValueRange<float>(0.4f, 2f)));
+		_cyberpsychosisDuration = Config.Bind<float>("Cyberpsychosis", "DurationSeconds", 262f,
+			new ConfigDescription("Fallback cyberpsychosis duration when no audio clip exists. With the clip, its actual length is used and pauses stop both clocks.", new AcceptableValueRange<float>(1f, 600f)));
+		_maxEnergySeconds = Config.Bind<float>("Energy", "CapacitySeconds", 6f,
+			new ConfigDescription("Maximum continuous activation time in seconds.", new AcceptableValueRange<float>(1f, 60f)));
+		_rechargeSeconds = Config.Bind<float>("Energy", "RechargeSeconds", 8f,
+			new ConfigDescription("Time required to fully recharge the energy reserve.", new AcceptableValueRange<float>(1f, 120f)));
+		_trailInterval = Config.Bind<float>("Trail", "SampleInterval", 0.03f,
+			new ConfigDescription("Real-time interval between afterimage samples, in seconds.", new AcceptableValueRange<float>(0.02f, 0.2f)));
+		_fadeDuration = Config.Bind<float>("Trail", "AfterimageLifetime", 0.5f,
+			new ConfigDescription("How long each afterimage remains visible, in seconds.", new AcceptableValueRange<float>(0.08f, 1.5f)));
+		_maxGhosts = Config.Bind<int>("Trail", "AfterimageCount", 40,
+			new ConfigDescription("Maximum number of simultaneous afterimages.", new AcceptableValueRange<int>(1, 96)));
+		_ghostSpacing = Config.Bind<float>("Trail", "AfterimageSpacing", 0.2f,
+			new ConfigDescription("Minimum player travel distance before another afterimage is created.", new AcceptableValueRange<float>(0.05f, 2f)));
+		_ghostOpacity = Config.Bind<float>("Trail", "AfterimageOpacity", 0.9f,
+			new ConfigDescription("Maximum opacity of a newly created afterimage.", new AcceptableValueRange<float>(0f, 1f)));
+		_ghostIntensity = Config.Bind<float>("Trail", "Intensity", 1.6f,
+			new ConfigDescription("Brightness multiplier for the afterimage colors.", new AcceptableValueRange<float>(0.5f, 3f)));
+		_ghostFadeExponent = Config.Bind<float>("Trail", "FadeExponent", 2f,
+			new ConfigDescription("Controls how quickly afterimages fade. Higher values keep them brighter for longer, then fade more sharply.", new AcceptableValueRange<float>(0.5f, 4f)));
+		_ghostOffsetX = Config.Bind<float>("Trail", "AfterimageOffsetX", 0f,
+			new ConfigDescription("Manual local right/left offset of the whole afterimage model.", new AcceptableValueRange<float>(-5f, 5f)));
+		_ghostOffsetY = Config.Bind<float>("Trail", "AfterimageOffsetY", 0f,
+			new ConfigDescription("Manual local up/down offset of the whole afterimage model.", new AcceptableValueRange<float>(-5f, 5f)));
+		_ghostOffsetZ = Config.Bind<float>("Trail", "AfterimageOffsetZ", 0f,
+			new ConfigDescription("Manual local forward/back offset of the whole afterimage model.", new AcceptableValueRange<float>(-5f, 5f)));
+		_ghostPitch = Config.Bind<float>("Trail", "AfterimagePitch", 0f,
+			new ConfigDescription("Manual pitch rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
+		_ghostYaw = Config.Bind<float>("Trail", "AfterimageYaw", 0f,
+			new ConfigDescription("Manual yaw rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
+		_ghostRoll = Config.Bind<float>("Trail", "AfterimageRoll", 0f,
+			new ConfigDescription("Manual roll rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
+		_ghostScale = Config.Bind<float>("Trail", "AfterimageScale", 1f,
+			new ConfigDescription("Visual afterimage scale. 1 is calibrated; values above 1 expand quadratically.", new AcceptableValueRange<float>(0.1f, 3f)));
+		_trailColor1 = Config.Bind<string>("Trail", "Color1", "#FFF45E", "First afterimage gradient color (hex, Edgerunners yellow).");
+		_trailColor2 = Config.Bind<string>("Trail", "Color2", "#3DFF6E", "Second afterimage gradient color (hex, Edgerunners green).");
+		_trailColor3 = Config.Bind<string>("Trail", "Color3", "#17C8FF", "Third afterimage gradient color (hex, Edgerunners cyan).");
+		_trailColor4 = Config.Bind<string>("Trail", "Color4", "#B44BFF", "Final afterimage gradient color (hex, Edgerunners violet).");
+		_sfxVolume = Config.Bind<float>("Audio", "Volume", 0.8f,
+			new ConfigDescription("Volume of activation, deactivation, and active-loop sounds.", new AcceptableValueRange<float>(0f, 1f)));
+		_activationFlashIntensity = Config.Bind<float>("Visuals", "ActivationFlashIntensity", 0.55f,
+			new ConfigDescription("Intensity of the short activation/deactivation screen-edge pulse. Set to zero to disable it.", new AcceptableValueRange<float>(0f, 1f)));
+		_cameraFovIntensity = Config.Bind<float>("Camera", "SandevistanFov", 2f,
+			new ConfigDescription("Temporary camera field-of-view increase in degrees. Set to zero to disable it.", new AcceptableValueRange<float>(0f, 4f)));
+		_visualQuality = Config.Bind<int>("Performance", "Quality", 2,
+			new ConfigDescription("Visual quality: 1 low, 2 balanced, 3 high. Affects trail density and afterimage count only.", new AcceptableValueRange<int>(1, 3)));
+		_temporalFilterStrength = Config.Bind<float>("Visuals", "TemporalFilterStrength", 0.32f,
+			new ConfigDescription("Strength of the camera-space temporal perception filter. Set to zero to disable its intensity.", new AcceptableValueRange<float>(0f, 0.5f)));
+		_cameraClearance = Config.Bind<float>("Camera", "AfterimageCameraClearance", 0.45f,
+			new ConfigDescription("Hide afterimage geometry that overlaps the camera's immediate space.", new AcceptableValueRange<float>(0.1f, 1.5f)));
+		_temporalFilterColor = Config.Bind<string>("Visuals", "TemporalFilterColor", "#3CE87C", "Camera filter tint (hex, Edgerunners green).");
+		_worldAmbientColor = Config.Bind<string>("Visuals", "WorldAmbientColor", "#0B2E1E", "Ambient world tint (hex, Edgerunners dark green).");
+		_activationFlashColor = Config.Bind<string>("Visuals", "ActivationFlashColor", "#1FEFFF", "Activation/deactivation flash color (hex).");
+		_hudAccentColor = Config.Bind<string>("HUD", "AccentColor", "#33E8FF", "Main Sandevistan HUD accent color (hex).");
+
+		TrackConfigEntry("VisualsEnabled", _visualsEnabled);
+		TrackConfigEntry("AfterimagesEnabled", _afterimagesEnabled);
+		TrackConfigEntry("WorldEffectsEnabled", _worldEffectsEnabled);
+		TrackConfigEntry("TemporalFilterEnabled", _temporalFilterEnabled);
+		TrackConfigEntry("HudEnabled", _hudEnabled);
+		TrackConfigEntry("ToggleKey", _toggleKey);
+		TrackConfigEntry("EnemyWorldRatio", _targetTimeScale);
+		TrackConfigEntry("PlayerSpeedRatio", _playerSpeedFactor);
+		TrackConfigEntry("EnemySandevistanEnabled", _enemySandevistanEnabled);
+		TrackConfigEntry("EnemySandevistanChance", _enemySandevistanChance);
+		TrackConfigEntry("CyberpsychosisEnabled", _cyberpsychosisEnabled);
+		TrackConfigEntry("CyberpsychosisChance", _cyberpsychosisChance);
+		TrackConfigEntry("CyberpsychosisPlayerSpeedRatio", _cyberpsychosisPlayerSpeed);
+		TrackConfigEntry("CyberpsychosisDurationSeconds", _cyberpsychosisDuration);
+		TrackConfigEntry("CapacitySeconds", _maxEnergySeconds);
+		TrackConfigEntry("RechargeSeconds", _rechargeSeconds);
+		TrackConfigEntry("SampleInterval", _trailInterval);
+		TrackConfigEntry("AfterimageLifetime", _fadeDuration);
+		TrackConfigEntry("AfterimageCount", _maxGhosts);
+		TrackConfigEntry("AfterimageSpacing", _ghostSpacing);
+		TrackConfigEntry("AfterimageOpacity", _ghostOpacity);
+		TrackConfigEntry("TrailIntensity", _ghostIntensity);
+		TrackConfigEntry("FadeExponent", _ghostFadeExponent);
+		TrackConfigEntry("AfterimageOffsetX", _ghostOffsetX);
+		TrackConfigEntry("AfterimageOffsetY", _ghostOffsetY);
+		TrackConfigEntry("AfterimageOffsetZ", _ghostOffsetZ);
+		TrackConfigEntry("AfterimagePitch", _ghostPitch);
+		TrackConfigEntry("AfterimageYaw", _ghostYaw);
+		TrackConfigEntry("AfterimageRoll", _ghostRoll);
+		TrackConfigEntry("AfterimageScale", _ghostScale);
+		TrackConfigEntry("TrailColor1", _trailColor1, ApplyVisualSettings);
+		TrackConfigEntry("TrailColor2", _trailColor2, ApplyVisualSettings);
+		TrackConfigEntry("TrailColor3", _trailColor3, ApplyVisualSettings);
+		TrackConfigEntry("TrailColor4", _trailColor4, ApplyVisualSettings);
+		TrackConfigEntry("SfxVolume", _sfxVolume, ApplyAudioSettings);
+		TrackConfigEntry("ActivationFlashIntensity", _activationFlashIntensity);
+		TrackConfigEntry("CameraFov", _cameraFovIntensity);
+		TrackConfigEntry("VisualQuality", _visualQuality);
+		TrackConfigEntry("TemporalFilterStrength", _temporalFilterStrength);
+		TrackConfigEntry("CameraClearance", _cameraClearance);
+		TrackConfigEntry("TemporalFilterColor", _temporalFilterColor, ApplyVisualSettings);
+		TrackConfigEntry("WorldAmbientColor", _worldAmbientColor, ApplyVisualSettings);
+		TrackConfigEntry("ActivationFlashColor", _activationFlashColor, ApplyVisualSettings);
+		TrackConfigEntry("HudAccentColor", _hudAccentColor, ApplyVisualSettings);
+		TrackConfigEntry("DebugLog", _debugLog);
+		ApplyPhysicsSettings();
+		ApplyVisualSettings();
+		SandevistanSettingsModule.SyncAllFromBepInEx();
+		Config.Save();
+		((Object)((Component)this).gameObject).hideFlags = (HideFlags)61;
+		_origFixedDelta = Time.fixedDeltaTime > TimeEpsilon ? Time.fixedDeltaTime : 0.02f;
+		_hasAppliedTimeSettings = false;
+		_energyRemaining = Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
+		_ghostShader = ResolveGhostShader();
+		if (_ghostShader == null)
+		{
+			Logger.LogError((object)"No transparent Unity shader is available; afterimages are disabled.");
+		}
+		SetupAudio();
+		SetupHarmony();
+		SceneManager.sceneLoaded += OnSceneLoaded;
+		Logger.LogInfo((object)("Sandevistan " + PluginVersion + " loaded with native world physics, isolated player velocity, and movement-mod compatibility safeguards."));
+	}
+
+
+	private void TrackConfigEntry<T>(string key, ConfigEntry<T> entry, Action onChanged = null)
+	{
+		entry.SettingChanged += (sender, args) =>
+		{
+			SandevistanSettingsModule.SyncFromBepInEx(key, entry.Value);
+			onChanged?.Invoke();
+		};
+	}
+
+	internal static object GetConfigValue(string key)
+	{
+		SandevistanPlugin plugin = _instance;
+		if (plugin == null)
+		{
+			return null;
+		}
+
+		return key switch
+		{
+			"ToggleKey" => plugin._toggleKey.Value,
+			"VisualsEnabled" => plugin._visualsEnabled.Value,
+			"AfterimagesEnabled" => plugin._afterimagesEnabled.Value,
+			"WorldEffectsEnabled" => plugin._worldEffectsEnabled.Value,
+			"TemporalFilterEnabled" => plugin._temporalFilterEnabled.Value,
+			"HudEnabled" => plugin._hudEnabled.Value,
+			"EnemyWorldRatio" => plugin._targetTimeScale.Value,
+			"PlayerSpeedRatio" => plugin._playerSpeedFactor.Value,
+			"EnemySandevistanEnabled" => plugin._enemySandevistanEnabled.Value,
+			"EnemySandevistanChance" => plugin._enemySandevistanChance.Value,
+			"CyberpsychosisEnabled" => plugin._cyberpsychosisEnabled.Value,
+			"CyberpsychosisChance" => plugin._cyberpsychosisChance.Value,
+			"CyberpsychosisPlayerSpeedRatio" => plugin._cyberpsychosisPlayerSpeed.Value,
+			"CyberpsychosisDurationSeconds" => plugin._cyberpsychosisDuration.Value,
+			"CapacitySeconds" => plugin._maxEnergySeconds.Value,
+			"RechargeSeconds" => plugin._rechargeSeconds.Value,
+			"SampleInterval" => plugin._trailInterval.Value,
+			"AfterimageLifetime" => plugin._fadeDuration.Value,
+			"AfterimageCount" => plugin._maxGhosts.Value,
+			"AfterimageSpacing" => plugin._ghostSpacing.Value,
+			"AfterimageOpacity" => plugin._ghostOpacity.Value,
+			"TrailIntensity" => plugin._ghostIntensity.Value,
+			"FadeExponent" => plugin._ghostFadeExponent.Value,
+			"AfterimageOffsetX" => plugin._ghostOffsetX.Value,
+			"AfterimageOffsetY" => plugin._ghostOffsetY.Value,
+			"AfterimageOffsetZ" => plugin._ghostOffsetZ.Value,
+			"AfterimagePitch" => plugin._ghostPitch.Value,
+			"AfterimageYaw" => plugin._ghostYaw.Value,
+			"AfterimageRoll" => plugin._ghostRoll.Value,
+			"AfterimageScale" => plugin._ghostScale.Value,
+			"TrailColor1" => plugin._trailColor1.Value,
+			"TrailColor2" => plugin._trailColor2.Value,
+			"TrailColor3" => plugin._trailColor3.Value,
+			"TrailColor4" => plugin._trailColor4.Value,
+			"SfxVolume" => plugin._sfxVolume.Value,
+			"ActivationFlashIntensity" => plugin._activationFlashIntensity.Value,
+			"CameraFov" => plugin._cameraFovIntensity.Value,
+			"VisualQuality" => plugin._visualQuality.Value,
+			"TemporalFilterStrength" => plugin._temporalFilterStrength.Value,
+			"CameraClearance" => plugin._cameraClearance.Value,
+			"TemporalFilterColor" => plugin._temporalFilterColor.Value,
+			"WorldAmbientColor" => plugin._worldAmbientColor.Value,
+			"ActivationFlashColor" => plugin._activationFlashColor.Value,
+			"HudAccentColor" => plugin._hudAccentColor.Value,
+			"DebugLog" => plugin._debugLog.Value,
+			_ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown Sandevistan setting.")
+		};
+	}
+
+	internal static void ApplyThornSetting(string key, object value)
+	{
+		SandevistanPlugin plugin = _instance;
+		if (plugin == null || value == null)
+		{
+			return;
+		}
+
+			switch (key)
+		{
+			case "ToggleKey": plugin._toggleKey.Value = value is KeyCode keyCode ? keyCode : (KeyCode)Enum.Parse(typeof(KeyCode), Convert.ToString(value)); break;
+			case "VisualsEnabled": plugin._visualsEnabled.Value = Convert.ToBoolean(value); break;
+			case "AfterimagesEnabled": plugin._afterimagesEnabled.Value = Convert.ToBoolean(value); break;
+			case "WorldEffectsEnabled": plugin._worldEffectsEnabled.Value = Convert.ToBoolean(value); break;
+			case "TemporalFilterEnabled": plugin._temporalFilterEnabled.Value = Convert.ToBoolean(value); break;
+			case "HudEnabled": plugin._hudEnabled.Value = Convert.ToBoolean(value); break;
+			case "EnemyWorldRatio": plugin._targetTimeScale.Value = Convert.ToSingle(value); break;
+			case "PlayerSpeedRatio": plugin._playerSpeedFactor.Value = Convert.ToSingle(value); break;
+			case "EnemySandevistanEnabled": plugin._enemySandevistanEnabled.Value = Convert.ToBoolean(value); break;
+			case "EnemySandevistanChance": plugin._enemySandevistanChance.Value = Convert.ToSingle(value); break;
+			case "CyberpsychosisEnabled": plugin._cyberpsychosisEnabled.Value = Convert.ToBoolean(value); break;
+			case "CyberpsychosisChance": plugin._cyberpsychosisChance.Value = Convert.ToSingle(value); break;
+			case "CyberpsychosisPlayerSpeedRatio": plugin._cyberpsychosisPlayerSpeed.Value = Convert.ToSingle(value); break;
+			case "CyberpsychosisDurationSeconds": plugin._cyberpsychosisDuration.Value = Convert.ToSingle(value); break;
+			case "CapacitySeconds": plugin._maxEnergySeconds.Value = Convert.ToSingle(value); break;
+			case "RechargeSeconds": plugin._rechargeSeconds.Value = Convert.ToSingle(value); break;
+			case "SampleInterval": plugin._trailInterval.Value = Convert.ToSingle(value); break;
+			case "AfterimageLifetime": plugin._fadeDuration.Value = Convert.ToSingle(value); break;
+			case "AfterimageCount": plugin._maxGhosts.Value = Convert.ToInt32(value); break;
+			case "AfterimageSpacing": plugin._ghostSpacing.Value = Convert.ToSingle(value); break;
+			case "AfterimageOpacity": plugin._ghostOpacity.Value = Convert.ToSingle(value); break;
+			case "TrailIntensity": plugin._ghostIntensity.Value = Convert.ToSingle(value); break;
+			case "FadeExponent": plugin._ghostFadeExponent.Value = Convert.ToSingle(value); break;
+			case "AfterimageOffsetX": plugin._ghostOffsetX.Value = Convert.ToSingle(value); break;
+			case "AfterimageOffsetY": plugin._ghostOffsetY.Value = Convert.ToSingle(value); break;
+			case "AfterimageOffsetZ": plugin._ghostOffsetZ.Value = Convert.ToSingle(value); break;
+			case "AfterimagePitch": plugin._ghostPitch.Value = Convert.ToSingle(value); break;
+			case "AfterimageYaw": plugin._ghostYaw.Value = Convert.ToSingle(value); break;
+			case "AfterimageRoll": plugin._ghostRoll.Value = Convert.ToSingle(value); break;
+			case "AfterimageScale": plugin._ghostScale.Value = Convert.ToSingle(value); break;
+			case "TrailColor1": plugin._trailColor1.Value = value is Color colorTrailColor1 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor1) : Convert.ToString(value); break;
+			case "TrailColor2": plugin._trailColor2.Value = value is Color colorTrailColor2 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor2) : Convert.ToString(value); break;
+			case "TrailColor3": plugin._trailColor3.Value = value is Color colorTrailColor3 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor3) : Convert.ToString(value); break;
+			case "TrailColor4": plugin._trailColor4.Value = value is Color colorTrailColor4 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor4) : Convert.ToString(value); break;
+			case "SfxVolume": plugin._sfxVolume.Value = Convert.ToSingle(value); break;
+			case "ActivationFlashIntensity": plugin._activationFlashIntensity.Value = Convert.ToSingle(value); break;
+			case "CameraFov": plugin._cameraFovIntensity.Value = Convert.ToSingle(value); break;
+			case "VisualQuality": plugin._visualQuality.Value = Convert.ToInt32(value); break;
+			case "TemporalFilterStrength": plugin._temporalFilterStrength.Value = Convert.ToSingle(value); break;
+			case "CameraClearance": plugin._cameraClearance.Value = Convert.ToSingle(value); break;
+			case "TemporalFilterColor": plugin._temporalFilterColor.Value = value is Color colorTemporalFilterColor ? "#" + ColorUtility.ToHtmlStringRGB(colorTemporalFilterColor) : Convert.ToString(value); break;
+			case "WorldAmbientColor": plugin._worldAmbientColor.Value = value is Color colorWorldAmbientColor ? "#" + ColorUtility.ToHtmlStringRGB(colorWorldAmbientColor) : Convert.ToString(value); break;
+			case "ActivationFlashColor": plugin._activationFlashColor.Value = value is Color colorActivationFlashColor ? "#" + ColorUtility.ToHtmlStringRGB(colorActivationFlashColor) : Convert.ToString(value); break;
+			case "HudAccentColor": plugin._hudAccentColor.Value = value is Color colorHudAccentColor ? "#" + ColorUtility.ToHtmlStringRGB(colorHudAccentColor) : Convert.ToString(value); break;
+			case "DebugLog": plugin._debugLog.Value = Convert.ToBoolean(value); break;
+			default: throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown Sandevistan setting.");
+		}
+	}
+
+	private static Color ParseColor(string value, Color fallback)
+	{
+		return !string.IsNullOrWhiteSpace(value) && ColorUtility.TryParseHtmlString(value, out Color parsed)
+			? parsed
+			: fallback;
+	}
+
+	private void ApplyAudioSettings()
+	{
+		if (_activeAudio != null)
+		{
+			_activeAudio.volume = _cyberpsychosisActive ? _sfxVolume.Value : _sfxVolume.Value * 0.85f;
+		}
+	}
+
+	private void ApplyVisualSettings()
+	{
+		Palette[0] = ParseColor(_trailColor1.Value, new Color(1f, 0.96f, 0.37f, 1f));
+		Palette[1] = ParseColor(_trailColor2.Value, new Color(0.24f, 1f, 0.43f, 1f));
+		Palette[2] = ParseColor(_trailColor3.Value, new Color(0.09f, 0.78f, 1f, 1f));
+		Palette[3] = ParseColor(_trailColor4.Value, new Color(0.71f, 0.29f, 1f, 1f));
+		_temporalFilterTint = ParseColor(_temporalFilterColor.Value, new Color(0.24f, 0.91f, 0.49f, 1f));
+		_worldAmbientTint = ParseColor(_worldAmbientColor.Value, new Color(0.04f, 0.18f, 0.12f, 1f));
+		_activationFlashTint = ParseColor(_activationFlashColor.Value, new Color(0.12f, 0.95f, 1f, 1f));
+		_hudAccentTint = ParseColor(_hudAccentColor.Value, new Color(0.2f, 0.98f, 1f, 1f));
+		if (_temporalCameraFilter != null)
+		{
+			_temporalCameraFilter.SetTint(_temporalFilterTint);
+		}
+	}
+
+	private void OnDisable()
+	{
+		StopForShutdown();
+	}
+
+	private void OnDestroy()
+	{
+		SceneManager.sceneLoaded -= OnSceneLoaded;
+		StopForShutdown();
+		if (_harmony != null)
+		{
+			_harmony.UnpatchSelf();
+		}
+		CleanupGhosts();
+		DestroyGhostMaterials();
+		if (_ownsTemporalCameraFilter && _temporalCameraFilter != null)
+		{
+			UnityEngine.Object.Destroy(_temporalCameraFilter);
+		}
+		DestroyAudioClips();
+		if (_instance == this)
+		{
+			_instance = null;
+		}
+	}
+
+	private void StopForShutdown()
+	{
+		if (IsActive)
+		{
+			SetActive(on: false, playSound: false);
+		}
+		else
+		{
+			SandevistanPlayerVelocityScaler.Restore();
+		}
+		RestoreSourceBhop();
+		if (_temporalCameraFilter != null)
+		{
+			_temporalCameraFilter.Configure(false, 0f, 0f);
+		}
+		if (_ownsTemporalCameraFilter && _temporalCameraFilter != null)
+		{
+			UnityEngine.Object.Destroy(_temporalCameraFilter);
+			_temporalCameraFilter = null;
+			_temporalFilterCamera = null;
+			_ownsTemporalCameraFilter = false;
+		}
+	}
+
+	private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+	{
+		if (IsActive)
+		{
+			StopForSceneChange(mode == LoadSceneMode.Single);
+		}
+
+		SandevistanPlayerVelocityScaler.Restore();
+		_player = null;
+		CleanupGhosts();
+		DestroyGhostMaterials();
+		_playerRenderers = null;
+		_playerCamera = null;
+		_playerModelRoot = null;
+		_ghostCaptureLogged = false;
+		RestoreGhostSkinStates();
+		_warnedSnapshotFailure = false;
+		RestorePlayerAnimatorTiming();
+		TryPatchPlayerClasses();
+	}
+
+	private void StopForSceneChange(bool sceneReplaced)
+	{
+		CaptureExternalTimeSettings();
+		RebasePlayerWeaponTimeSinceFields();
+		IsActive = false;
+		_cyberpsychosisActive = false;
+		_cyberpsychosisAudioPaused = false;
+		_cyberpsychosisAudioStarted = false;
+		SandevistanEnemyBoost.ClearAll();
+		SandevistanPlayerVelocityScaler.Restore();
+		RestorePlayerAnimatorTiming();
+		if (_activeAudio != null)
+		{
+			_activeAudio.Stop();
+		}
+		bool keepPause = !sceneReplaced && Time.timeScale <= TimeEpsilon;
+		Time.timeScale = keepPause ? 0f : _origTimeScale;
+		Time.fixedDeltaTime = _origFixedDelta;
+		_hasAppliedTimeSettings = false;
+		RestoreSourceBhop();
+		_deactivationStartedAt = Time.unscaledTime;
+		RestoreCameraFov();
+		if (sceneReplaced)
+		{
+			// Scene loading has already replaced RenderSettings. Do not write the old scene's colors into the new scene.
+			_worldShiftApplied = false;
+		}
+		else
+		{
+			RestoreWorldColorShift();
+		}
+		if (_temporalCameraFilter != null)
+		{
+			_temporalCameraFilter.Configure(false, 0f, 0f);
+		}
+	}
+
+	private void Update()
+	{
+		SandevistanGroundState.Sample();
+		SandevistanGroundState.TickPlayerTimers();
+		SandevistanGroundState.LogTick();
+
+		//IL_0006: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0012: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0018: Invalid comparison between Unknown and I4
+		if (!_timestopperHooksInstalled && Time.unscaledTime >= _nextTimestopperHookRetryTime)
+		{
+			_nextTimestopperHookRetryTime = Time.unscaledTime + 1f;
+			TryPatchTimestopperTimeProvider();
+		}
+		if (!_playerPatched && !_playerPatchAttempted &&
+			Time.unscaledTime >= _nextPatchRetryTime)
+		{
+			_nextPatchRetryTime = Time.unscaledTime + 1f;
+			TryPatchPlayerClasses();
+		}
+		if ((_hudEnabled.Value || IsActive) &&
+			((Object)(object)_player == (Object)null || !_player.activeInHierarchy || PlayerActorNeedsRefresh()))
+		{
+			EnsurePlayer();
+		}
+		if (Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1)
+		{
+			// Cyberpsychosis is mandatory for its full duration; it cannot be toggled off.
+			if (!IsActive || !_cyberpsychosisActive)
+			{
+				SetActive(!IsActive, playSound: true);
+			}
+		}
+		if (IsActive)
+		{
+			KeepSourceBhopSuspended();
+		}
+		if (IsActive && (IsExternalTimestopperActive() || Physics.simulationMode != SimulationMode.FixedUpdate))
+		{
+			Logger.LogWarning("Another mod took control of time or physics simulation. Sandevistan is shutting down to preserve native physics.");
+			SetActive(on: false, playSound: false);
+		}
+		if (IsActive && ((Object)(object)_player == (Object)null || !_player.activeInHierarchy))
+		{
+			SetActive(on: false, playSound: false);
+		}
+		if (IsActive)
+		{
+			PlayerDeltaFactor = EffectivePlayerSpeedRatio();
+			PlayerFixedDeltaFactor = PlayerDeltaFactor;
+			if (Time.timeScale > TimeEpsilon)
+			{
+				_playerTime += Time.unscaledDeltaTime * PlayerDeltaFactor;
+				_playerWeaponTime += Time.unscaledDeltaTime;
+			}
+			if (Time.timeScale > TimeEpsilon)
+			{
+				UpdatePlayerAnimatorTiming();
+			}
+			else
+			{
+				RestorePlayerAnimatorTiming();
+			}
+			SyncCyberpsychosisAudio();
+			if (Time.timeScale > TimeEpsilon && (!_cyberpsychosisActive || _cyberpsychosisClip == null))
+			{
+				_energyRemaining = Mathf.Max(0f, _energyRemaining - Time.unscaledDeltaTime);
+			}
+			if (_cyberpsychosisActive && _cyberpsychosisClip != null)
+			{
+				UpdateCyberpsychosisAudioCompletion();
+			}
+			else if (_energyRemaining <= 0f)
+			{
+				if (_cyberpsychosisActive)
+				{
+					TriggerCyberpsychosisDeath();
+				}
+				else
+				{
+					SetActive(on: false, playSound: true);
+				}
+			}
+			if (IsActive && _visualsEnabled.Value && _worldEffectsEnabled.Value)
+			{
+				if (!_worldShiftApplied)
+				{
+					ApplyWorldColorShift();
+				}
+				UpdateWorldColorShift();
+			}
+			else if (_worldShiftApplied)
+			{
+				RestoreWorldColorShift();
+			}
+			if (IsActive && _visualsEnabled.Value && _afterimagesEnabled.Value && Time.unscaledTime >= _nextGhostTime)
+			{
+				TrySpawnGhost();
+			}
+		}
+		else
+		{
+			RestorePlayerAnimatorTiming();
+			if (Time.timeScale > TimeEpsilon)
+			{
+				float maxEnergy = Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
+				float rechargeRate = maxEnergy / Mathf.Clamp(_rechargeSeconds.Value, 1f, 120f);
+				_energyRemaining = Mathf.Min(maxEnergy, _energyRemaining + Time.unscaledDeltaTime * rechargeRate);
+			}
+		}
+		UpdateGhosts();
+	}
+
+	private void OnGUI()
+	{
+		DrawActivationPulse();
+		DrawSandevistanHud();
+	}
+
+	private void UpdateTemporalCameraFilter()
+	{
+		if (!IsActive || !_visualsEnabled.Value || !_temporalFilterEnabled.Value)
+		{
+			if (_temporalCameraFilter != null)
+			{
+				_temporalCameraFilter.Configure(false, 0f, 0f);
+			}
+			return;
+		}
+
+		Camera camera = ResolvePlayerCamera();
+		if (camera == null)
+		{
+			if (_temporalCameraFilter != null)
+			{
+				_temporalCameraFilter.Configure(false, 0f, 0f);
+			}
+			return;
+		}
+
+		if (camera != _temporalFilterCamera || _temporalCameraFilter == null)
+		{
+			if (_ownsTemporalCameraFilter && _temporalCameraFilter != null)
+			{
+				UnityEngine.Object.Destroy(_temporalCameraFilter);
+			}
+			_temporalFilterCamera = camera;
+			_temporalCameraFilter = camera.GetComponent<TemporalCameraFilter>();
+			_ownsTemporalCameraFilter = false;
+			if (_temporalCameraFilter == null)
+			{
+				_temporalCameraFilter = camera.gameObject.AddComponent<TemporalCameraFilter>();
+				_ownsTemporalCameraFilter = true;
+			}
+		}
+
+		_temporalCameraFilter.SetTint(_temporalFilterTint);
+		_temporalCameraFilter.Configure(
+			true,
+			Mathf.Clamp(_temporalFilterStrength.Value, 0f, 0.5f),
+			Time.unscaledTime - _activationStartedAt);
+	}
+
+	private void DrawActivationPulse()
+	{
+		if (!_visualsEnabled.Value)
+		{
+			return;
+		}
+
+		float intensity = Mathf.Clamp(_activationFlashIntensity.Value, 0f, 1f);
+		if (intensity <= 0f)
+		{
+			return;
+		}
+
+		float age;
+		float duration;
+		if (IsActive)
+		{
+			age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
+			duration = 0.16f;
+		}
+		else
+		{
+			age = Mathf.Max(0f, Time.unscaledTime - _deactivationStartedAt);
+			duration = 0.2f;
+		}
+
+		if (_deactivationStartedAt <= 0f && !IsActive)
+		{
+			return;
+		}
+		if (age >= duration)
+		{
+			return;
+		}
+
+		float fade = 1f - Mathf.Clamp01(age / duration);
+		float alpha = fade * fade * 0.12f * intensity;
+		Color previousColor = GUI.color;
+		Color flashColor = IsActive
+			? _activationFlashTint
+			: Color.Lerp(_activationFlashTint, new Color(0.08f, 0.25f, 1f, 1f), 0.35f);
+		flashColor.a = alpha;
+		GUI.color = flashColor;
+
+		float thickness = Mathf.Lerp(1f, 7f, fade);
+		GUI.DrawTexture(new Rect(0f, 0f, Screen.width, thickness), Texture2D.whiteTexture);
+		GUI.DrawTexture(new Rect(0f, Screen.height - thickness, Screen.width, thickness), Texture2D.whiteTexture);
+		GUI.DrawTexture(new Rect(0f, 0f, thickness, Screen.height), Texture2D.whiteTexture);
+		GUI.DrawTexture(new Rect(Screen.width - thickness, 0f, thickness, Screen.height), Texture2D.whiteTexture);
+		GUI.color = previousColor;
+	}
+
+	private void DrawSandevistanHud()
+	{
+		if (!_hudEnabled.Value || (Object)(object)_player == (Object)null)
+		{
+			return;
+		}
+
+		EnsureHudStyles();
+		float maxEnergy = Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
+		float energyFraction = Mathf.Clamp01(_energyRemaining / maxEnergy);
+		float width = Mathf.Min(260f, Screen.width - 28f);
+		float x = Screen.width - width - 14f;
+		Rect panel = new Rect(x, 18f, width, 70f);
+		Color activeColor = IsActive ? _hudAccentTint : Color.Lerp(_hudAccentTint, Color.white, 0.28f);
+		DrawHudRect(panel, new Color(0.012f, 0.025f, 0.045f, 0.88f));
+		DrawHudRect(new Rect(x, panel.y, width, 2f), activeColor);
+		DrawHudRect(new Rect(x, panel.yMax - 2f, width, 2f), new Color(activeColor.r, activeColor.g, activeColor.b, 0.65f));
+		DrawHudRect(new Rect(x, panel.y, 3f, 14f), activeColor);
+		DrawHudRect(new Rect(panel.xMax - 3f, panel.yMax - 14f, 3f, 14f), activeColor);
+
+		string state = IsActive ? "CHRONO LINK // ENGAGED" : energyFraction >= 0.999f ? "CHRONO LINK // READY" : "CHRONO LINK // RECHARGING";
+		DrawHudText(new Rect(x + 12f, 24f, width - 24f, 19f), state, _hudTitleStyle, activeColor);
+		float worldScale = Mathf.Clamp(_targetTimeScale.Value, _playerPatched ? 0.01f : 0.55f, 0.9f);
+		string status = "WORLD " + Mathf.RoundToInt(worldScale * 100f) + "%   //   ENERGY " + Mathf.CeilToInt(_energyRemaining * 10f) / 10f + "s";
+		DrawHudText(new Rect(x + 12f, 44f, width - 24f, 16f), status, _hudTextStyle, new Color(0.68f, 0.84f, 0.92f, 1f));
+
+		const int segmentCount = 14;
+		float gap = 3f;
+		float totalWidth = width - 24f;
+		float segmentWidth = (totalWidth - gap * (segmentCount - 1)) / segmentCount;
+		int litSegments = Mathf.CeilToInt(energyFraction * segmentCount);
+		for (int i = 0; i < segmentCount; i++)
+		{
+			Color segmentColor = i < litSegments
+				? (energyFraction < 0.2f ? new Color(1f, 0.18f, 0.48f, 0.95f) : activeColor)
+				: new Color(0.12f, 0.22f, 0.29f, 0.8f);
+			DrawHudRect(new Rect(x + 12f + i * (segmentWidth + gap), 67f, segmentWidth, 5f), segmentColor);
+		}
+
+		DrawActivationBanner();
+	}
+
+	private void EnsureHudStyles()
+	{
+		if (_hudTitleStyle == null)
+		{
+			_hudTitleStyle = new GUIStyle(GUI.skin.label)
+			{
+				fontSize = 13,
+				fontStyle = FontStyle.Bold,
+				alignment = TextAnchor.MiddleLeft
+			};
+		}
+		if (_hudTextStyle == null)
+		{
+			_hudTextStyle = new GUIStyle(GUI.skin.label)
+			{
+				fontSize = 10,
+				fontStyle = FontStyle.Bold,
+				alignment = TextAnchor.MiddleLeft
+			};
+		}
+		if (_activationStyle == null)
+		{
+			_activationStyle = new GUIStyle(GUI.skin.label)
+			{
+				fontSize = 16,
+				fontStyle = FontStyle.Bold,
+				alignment = TextAnchor.MiddleCenter
+			};
+		}
+	}
+
+	private void DrawActivationBanner()
+	{
+		if (!IsActive)
+		{
+			return;
+		}
+
+		float age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
+		if (age > 0.85f)
+		{
+			return;
+		}
+
+		float fade = 1f - Mathf.Clamp01(age / 0.85f);
+		float width = Mathf.Min(390f, Screen.width - 32f);
+		Rect banner = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.16f, width, 48f);
+		Color accent = new Color(_hudAccentTint.r, _hudAccentTint.g, _hudAccentTint.b, fade);
+		DrawHudRect(banner, new Color(0.008f, 0.018f, 0.04f, fade * 0.82f));
+		DrawHudRect(new Rect(banner.x, banner.y, width, 2f), accent);
+		DrawHudRect(new Rect(banner.x + 16f, banner.yMax - 2f, width - 32f, 2f), new Color(1f, 0.12f, 0.48f, fade * 0.8f));
+		DrawHudText(new Rect(banner.x + 8f, banner.y + 4f, width - 16f, 26f), "SANDEVISTAN  /  ENGAGED", _activationStyle, accent);
+		DrawHudText(new Rect(banner.x + 8f, banner.y + 29f, width - 16f, 13f), "TEMPORAL PERCEPTION SYNCHRONIZED", _hudTextStyle, new Color(0.76f, 0.9f, 1f, fade));
+	}
+
+	private static void DrawHudText(Rect rect, string text, GUIStyle style, Color color)
+	{
+		Color previousColor = GUI.color;
+		GUI.color = color;
+		GUI.Label(rect, text, style);
+		GUI.color = previousColor;
+	}
+
+	private static void DrawHudRect(Rect rect, Color color)
+	{
+		Color previousColor = GUI.color;
+		GUI.color = color;
+		GUI.DrawTexture(rect, Texture2D.whiteTexture);
+		GUI.color = previousColor;
+	}
+
+	private void LateUpdate()
+	{
+		UpdateTemporalCameraFilter();
+		if (!IsActive)
+		{
+			RestoreCameraFov();
+			return;
+		}
+		if (Time.timeScale <= TimeEpsilon)
+		{
+			// Respect a real game pause. PlayerDeltaTime also returns zero while paused.
+			RestoreCameraFov();
+			return;
+		}
+
+		CaptureExternalTimeSettings();
+		float minimumWorldRatio = _playerPatched ? 0.01f : 0.55f;
+		float worldRatio = Mathf.Clamp(_targetTimeScale.Value, minimumWorldRatio, 0.9f);
+		float baseTimeScale = Mathf.Max(_origTimeScale, TimeEpsilon);
+		float targetScale = Mathf.Max(TimeEpsilon, baseTimeScale * worldRatio);
+		float targetFixedDelta = Mathf.Max(0.00001f, _origFixedDelta * worldRatio);
+		Time.timeScale = targetScale;
+		Time.fixedDeltaTime = targetFixedDelta;
+		if (_playerPatched)
+		{
+			SandevistanPlayerVelocityScaler.UpdateScale(worldRatio, PlayerFixedDeltaFactor);
+		}
+		_appliedTimeScale = targetScale;
+		_appliedFixedDelta = targetFixedDelta;
+		_hasAppliedTimeSettings = true;
+		UpdateCameraFov();
+	}
+
+	// TimeController writes Time.timeScale directly on parry hit-stop and when it
+	// restores time. Re-assert Sandevistan's world ratio afterwards without
+	// capturing those values as the new baseline.
+	internal static void ReassertWorldTimeFromExternalWrite()
+	{
+		if (_instance != null && IsActive)
+		{
+			_instance.ReassertWorldTime();
+		}
+	}
+
+	private void ReassertWorldTime()
+	{
+		if (Time.timeScale <= TimeEpsilon)
+		{
+			return;
+		}
+		float worldRatio = Mathf.Clamp(_targetTimeScale.Value, _playerPatched ? 0.01f : 0.55f, 0.9f);
+		float targetScale = Mathf.Max(TimeEpsilon, Mathf.Max(_origTimeScale, TimeEpsilon) * worldRatio);
+		float targetFixedDelta = Mathf.Max(0.00001f, _origFixedDelta * worldRatio);
+		Time.timeScale = targetScale;
+		Time.fixedDeltaTime = targetFixedDelta;
+		_appliedTimeScale = targetScale;
+		_appliedFixedDelta = targetFixedDelta;
+		_hasAppliedTimeSettings = true;
+	}
+
+	private void CaptureExternalTimeSettings()
+	{
+		if (!_hasAppliedTimeSettings)
+		{
+			return;
+		}
+
+		float currentTimeScale = Time.timeScale;
+		if (currentTimeScale > TimeEpsilon &&
+			!Mathf.Approximately(currentTimeScale, _appliedTimeScale))
+		{
+			_origTimeScale = currentTimeScale;
+		}
+
+		float currentFixedDelta = Time.fixedDeltaTime;
+		if (currentFixedDelta > TimeEpsilon &&
+			!Mathf.Approximately(currentFixedDelta, _appliedFixedDelta))
+		{
+			float worldRatio = Mathf.Clamp(_targetTimeScale.Value, 0.01f, 0.9f);
+			_origFixedDelta = currentFixedDelta / worldRatio;
+		}
+	}
+
+	private float EffectivePlayerSpeedRatio()
+	{
+		return _cyberpsychosisActive
+			? Mathf.Clamp(_cyberpsychosisPlayerSpeed.Value, 0.4f, 2f)
+			: Mathf.Clamp(_playerSpeedFactor.Value, 0.4f, 1f);
+	}
+
+	private void SetActive(bool on, bool playSound)
+	{
+		if (on && (_energyRemaining <= 0f || Time.timeScale <= TimeEpsilon))
+		{
+			return;
+		}
+		if (on == IsActive)
+		{
+			return;
+		}
+
+		if (on)
+		{
+			if (!EnsurePlayer())
+			{
+				Logger.LogWarning("Sandevistan could not resolve the local player's Rigidbody. Activation was cancelled to avoid unstable physics.");
+				return;
+			}
+			if (Physics.simulationMode != SimulationMode.FixedUpdate || IsExternalTimestopperActive())
+			{
+				Logger.LogWarning("Another mod already controls time or physics simulation. Sandevistan requires Unity's native FixedUpdate physics mode.");
+				return;
+			}
+
+			_origTimeScale = Mathf.Max(Time.timeScale, TimeEpsilon);
+			_origFixedDelta = Time.fixedDeltaTime > TimeEpsilon
+				? Time.fixedDeltaTime
+				: 0.02f;
+			_hasAppliedTimeSettings = false;
+			SuspendSourceBhop();
+			_cyberpsychosisActive = _cyberpsychosisEnabled.Value &&
+				UnityEngine.Random.value < Mathf.Clamp01(_cyberpsychosisChance.Value);
+			if (_cyberpsychosisActive)
+			{
+				_energyRemaining = _cyberpsychosisClip != null
+					? _cyberpsychosisClip.length
+					: Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 600f);
+				_cyberpsychosisAudioPaused = false;
+				_cyberpsychosisAudioStarted = false;
+				Logger.LogWarning("CYBERPSYCHOSIS: player speed x" + EffectivePlayerSpeedRatio().ToString("0.00") +
+					", mandatory " + _energyRemaining.ToString("0.000") + "s. Death when it ends. Clip=" +
+					(_cyberpsychosisClip != null ? _cyberpsychosisClip.length.ToString("0.000") : "fallback"));
+			}
+			PlayerDeltaFactor = EffectivePlayerSpeedRatio();
+			PlayerFixedDeltaFactor = PlayerDeltaFactor;
+			IsActive = true;
+			float worldRatio = Mathf.Clamp(_targetTimeScale.Value, _playerPatched ? 0.01f : 0.55f, 0.9f);
+			Time.timeScale = _origTimeScale * worldRatio;
+			Time.fixedDeltaTime = _origFixedDelta * worldRatio;
+			if (_enemySandevistanEnabled.Value)
+			{
+				SandevistanEnemyBoost.RefreshDesignatedEnemies();
+			}
+			if (_playerPatched)
+			{
+				SandevistanPlayerVelocityScaler.Activate(worldRatio, PlayerFixedDeltaFactor);
+			}
+			_playerTime = Time.time;
+			_playerWeaponTime = Time.time;
+			_deactivationStartedAt = 0f;
+			_nextGhostTime = 0f;
+			_lastGhostPos = _player.transform.position;
+			_lastMotionSamplePos = _lastGhostPos;
+			_lastMotionSampleTime = Time.unscaledTime;
+			_playerRenderers = FindPlayerRenderers();
+			if (_playerRenderers.Length == 0)
+			{
+				Logger.LogWarning("No suitable player renderers were found; afterimages are disabled.");
+			}
+			if (_visualsEnabled.Value && _worldEffectsEnabled.Value)
+			{
+				ApplyWorldColorShift();
+			}
+			_nextPlayerAnimatorScan = 0f;
+			_activationStartedAt = Time.unscaledTime;
+			// During cyberpsychosis the active loop IS the activation track: playing
+			// the same 262 s file as a one-shot too would double it up.
+			if (playSound && !(_cyberpsychosisActive && _cyberpsychosisClip != null))
+			{
+				PlaySfx(_startClip);
+			}
+			StartActiveLoop();
+			Logger.LogInfo("Sandevistan ON (native physics; player velocity isolated) timeScale=" + Time.timeScale.ToString("0.00000") + " fixedDelta=" + Time.fixedDeltaTime.ToString("0.00000") + " stepsPerSecond=" + Mathf.RoundToInt(1f / Mathf.Max(Time.fixedDeltaTime, 0.000001f)));
+		}
+		else
+		{
+			bool keepPause = Time.timeScale <= TimeEpsilon;
+			CaptureExternalTimeSettings();
+			RebasePlayerWeaponTimeSinceFields();
+			IsActive = false;
+			SandevistanPlayerVelocityScaler.Restore();
+			RestorePlayerAnimatorTiming();
+			RestoreGhostSkinStates();
+			if ((Object)(object)_activeAudio != (Object)null)
+			{
+				_activeAudio.Stop();
+			}
+			Time.timeScale = keepPause ? 0f : _origTimeScale;
+			Time.fixedDeltaTime = _origFixedDelta;
+			_hasAppliedTimeSettings = false;
+			RestoreSourceBhop();
+			_deactivationStartedAt = Time.unscaledTime;
+			RestoreCameraFov();
+			RestoreWorldColorShift();
+			if (playSound)
+			{
+				PlaySfx(_endClip);
+			}
+			_cyberpsychosisActive = false;
+			_cyberpsychosisAudioPaused = false;
+			_cyberpsychosisAudioStarted = false;
+			SandevistanEnemyBoost.ClearAll();
+			Logger.LogInfo("Sandevistan OFF");
+		}
+	}
+
+	private void RebasePlayerWeaponTimeSinceFields()
+	{
+		if (!IsActive)
+		{
+			return;
+		}
+		RebasePlatformerTimeSinceFields();
+		float worldOffset = Time.time - _playerWeaponTime;
+		if (Mathf.Abs(worldOffset) <= 0.0001f)
+		{
+			return;
+		}
+
+		int rebased = 0;
+		foreach (string typeName in PlayerWeaponTypeNames)
+		{
+			Type weaponType = AccessTools.TypeByName(typeName);
+			if (weaponType == null)
+			{
+				continue;
+			}
+			foreach (Object weapon in Object.FindObjectsOfType(weaponType, true))
+			{
+				for (Type current = weaponType; current != null && current != typeof(MonoBehaviour); current = current.BaseType)
+				{
+					foreach (FieldInfo field in current.GetFields(
+						BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+					{
+						if (field.FieldType != typeof(TimeSince))
+						{
+							continue;
+						}
+						TimeSince value = (TimeSince)field.GetValue(weapon);
+						value.time += worldOffset;
+						field.SetValue(weapon, value);
+						rebased++;
+					}
+				}
+			}
+		}
+		LogDebug("Rebased " + rebased + " player weapon TimeSince fields to the world clock.");
+	}
+
+	private void RebasePlatformerTimeSinceFields()
+	{
+		if (_player == null)
+		{
+			return;
+		}
+		PlatformerMovement platformer = _player.GetComponent<PlatformerMovement>();
+		if (platformer == null)
+		{
+			return;
+		}
+		float worldOffset = Time.time - _playerTime;
+		if (Mathf.Abs(worldOffset) <= 0.0001f)
+		{
+			return;
+		}
+		foreach (FieldInfo field in typeof(PlatformerMovement).GetFields(
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+		{
+			if (field.FieldType != typeof(TimeSince))
+			{
+				continue;
+			}
+			TimeSince value = (TimeSince)field.GetValue(platformer);
+			value.time += worldOffset;
+			field.SetValue(platformer, value);
+		}
+	}
+
+	private void TriggerCyberpsychosisDeath()
+	{
+		Logger.LogWarning("Cyberpsychosis ended: the player dies. elapsed=" +
+			(Time.unscaledTime - _activationStartedAt).ToString("0.000") +
+			" audioSamples=" + (_activeAudio != null ? _activeAudio.timeSamples : -1) +
+			" clipLength=" + (_cyberpsychosisClip != null ? _cyberpsychosisClip.length.ToString("0.000") : "fallback") +
+			" remaining=" + _energyRemaining.ToString("0.000"));
+		SetActive(on: false, playSound: false);
+		PlatformerMovement platformer = _player != null
+			? _player.GetComponent<PlatformerMovement>()
+			: null;
+		if (platformer != null)
+		{
+			if (!platformer.dead)
+			{
+				platformer.Explode(ignoreInvincible: true);
+			}
+			return;
+		}
+		NewMovement movement = NewMovement.Instance;
+		if (movement == null && _player != null)
+		{
+			movement = _player.GetComponent<NewMovement>();
+		}
+		if (movement == null || movement.dead)
+		{
+			return;
+		}
+
+		Type invincibilityType = AccessTools.TypeByName("ULTRAKILL.Cheats.Invincibility");
+		FieldInfo lastInstance = invincibilityType == null
+			? null
+			: AccessTools.Field(invincibilityType, "_lastInstance");
+		object invincibility = lastInstance?.GetValue(null);
+		PropertyInfo isActiveProperty = invincibilityType == null
+			? null
+			: AccessTools.Property(invincibilityType, "IsActive");
+		bool restoreInvincibility = invincibility != null && isActiveProperty != null &&
+			(bool)isActiveProperty.GetValue(invincibility, null);
+		FieldInfo assistsField = AccessTools.Field(typeof(NewMovement), "asscon");
+		AssistController assists = assistsField?.GetValue(movement) as AssistController;
+		bool restoreMajorAssists = assists != null && assists.majorEnabled;
+		try
+		{
+			// GetHurt zeroes damage when the invincibility cheat is enabled, even
+			// with ignoreInvincibility=true. Assist damage multipliers can do the same.
+			if (restoreInvincibility)
+			{
+				isActiveProperty.SetValue(invincibility, false, null);
+			}
+			if (restoreMajorAssists)
+			{
+				assists.majorEnabled = false;
+			}
+			movement.GetHurt(99999, false, 0f, false, true, 0f, true);
+		}
+		catch (Exception exception)
+		{
+			Logger.LogError("Cyberpsychosis damage path failed: " + exception.Message);
+		}
+		finally
+		{
+			if (restoreInvincibility)
+			{
+				isActiveProperty.SetValue(invincibility, true, null);
+			}
+			if (restoreMajorAssists)
+			{
+				assists.majorEnabled = true;
+			}
+		}
+
+		if (!movement.dead)
+		{
+			Logger.LogWarning("Cyberpsychosis is forcing the death sequence directly.");
+			movement.hp = 0;
+			movement.dead = true;
+			movement.activated = false;
+			if (movement.deathSequence != null)
+			{
+				movement.deathSequence.gameObject.SetActive(true);
+				movement.deathSequence.EndSequence();
+			}
+			if (movement.screenHud != null)
+			{
+				movement.screenHud.SetActive(false);
+			}
+			if (movement.cc != null)
+			{
+				movement.cc.enabled = false;
+			}
+		}
+	}
+
+	private void SuspendSourceBhop()
+	{
+		if (_sourceBhopSuspended)
+		{
+			return;
+		}
+
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			Type bhopType = assembly.GetType("BhopMod", throwOnError: false);
+			if (bhopType == null)
+			{
+				continue;
+			}
+
+			FieldInfo enabledField = AccessTools.Field(bhopType, "ModEnabled");
+			if (enabledField?.GetValue(null) is not ConfigEntry<bool> enabledEntry || !enabledEntry.Value)
+			{
+				return;
+			}
+
+			_sourceBhopEnabledEntry = enabledEntry;
+			_sourceBhopOriginalEnabled = enabledEntry.Value;
+			_sourceBhopSuspended = true;
+			enabledEntry.Value = false;
+			MethodInfo bhopUpdate = AccessTools.Method(bhopType, "Update");
+			if (bhopUpdate != null && _harmony != null)
+			{
+				try
+				{
+					_harmony.Patch(bhopUpdate, prefix: new HarmonyMethod(
+						typeof(Patches).GetMethod(nameof(Patches.AllowSourceBhopUpdate))));
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not guard Bhop's F1 toggle while Sandevistan is active: " + exception.Message);
+				}
+			}
+			Logger.LogWarning(
+				"Source-movement-ultrakill (BhopMod) detected. Its NewMovement.FixedUpdate hooks read and restore Rigidbody.velocity outside Sandevistan's velocity scope, so Bhop is temporarily disabled while Sandevistan is active and will be restored on deactivation.");
+			return;
+		}
+	}
+
+	private void KeepSourceBhopSuspended()
+	{
+		if (_sourceBhopSuspended && _sourceBhopEnabledEntry != null &&
+			_sourceBhopEnabledEntry.Value)
+		{
+			_sourceBhopEnabledEntry.Value = false;
+		}
+	}
+
+	private void RestoreSourceBhop()
+	{
+		if (!_sourceBhopSuspended)
+		{
+			return;
+		}
+
+		ConfigEntry<bool> enabledEntry = _sourceBhopEnabledEntry;
+		bool originalEnabled = _sourceBhopOriginalEnabled;
+		_sourceBhopEnabledEntry = null;
+		_sourceBhopOriginalEnabled = false;
+		_sourceBhopSuspended = false;
+
+		if (enabledEntry != null && enabledEntry.Value != originalEnabled)
+		{
+			enabledEntry.Value = originalEnabled;
+			Logger.LogInfo("Restored Source-movement-ultrakill Bhop to its previous enabled state.");
+		}
+	}
+
+	internal static void DeactivateBeforeExternalTimestopper()
+	{
+		if (_instance != null && IsActive)
+		{
+			_instance.Logger.LogInfo("Restoring native player physics before The Timestopper starts.");
+			_instance.SetActive(on: false, playSound: false);
+		}
+	}
+
+	private static bool IsExternalTimestopperActive()
+	{
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			Type type = assembly.GetType("The_Timestopper.Timestopper", throwOnError: false);
+			if (type == null)
+			{
+				continue;
+			}
+			FieldInfo activeField = AccessTools.Field(type, "TimeStop");
+			if (activeField != null && activeField.FieldType == typeof(bool))
+			{
+				return (bool)activeField.GetValue(null);
+			}
+			PropertyInfo activeProperty = AccessTools.Property(type, "TimeStop");
+			if (activeProperty != null && activeProperty.PropertyType == typeof(bool))
+			{
+				return (bool)activeProperty.GetValue(null, null);
+			}
+		}
+		return false;
+	}
+
+	private void StartActiveLoop()
+	{
+		if ((Object)(object)_activeAudio == (Object)null ||
+			((Object)(object)_activeClip == (Object)null && (Object)(object)_cyberpsychosisClip == (Object)null))
+		{
+			return;
+		}
+
+		_activeAudio.clip = _cyberpsychosisActive && _cyberpsychosisClip != null ? _cyberpsychosisClip : _activeClip;
+		_activeAudio.loop = !_cyberpsychosisActive;
+		_activeAudio.volume = _cyberpsychosisActive ? _sfxVolume.Value : _sfxVolume.Value * 0.85f;
+		_activeAudio.pitch = _cyberpsychosisActive ? 1f : 0.85f;
+		if (!_activeAudio.isPlaying)
+		{
+			_activeAudio.Play();
+		}
+	}
+
+	private void SyncCyberpsychosisAudio()
+	{
+		if (!_cyberpsychosisActive || _activeAudio == null)
+		{
+			return;
+		}
+		if (Time.timeScale <= TimeEpsilon && !_cyberpsychosisAudioPaused)
+		{
+			_activeAudio.Pause();
+			_cyberpsychosisAudioPaused = true;
+			LogDebug("Cyberpsychosis audio paused with the timer.");
+		}
+		else if (Time.timeScale > TimeEpsilon && _cyberpsychosisAudioPaused)
+		{
+			_activeAudio.UnPause();
+			_cyberpsychosisAudioPaused = false;
+			LogDebug("Cyberpsychosis audio resumed with the timer.");
+		}
+	}
+
+	private void UpdateCyberpsychosisAudioCompletion()
+	{
+		if (!_cyberpsychosisAudioStarted)
+		{
+			if (_activeAudio.isPlaying)
+			{
+				_cyberpsychosisAudioStarted = true;
+			}
+			return;
+		}
+
+		_energyRemaining = Mathf.Max(0f, _cyberpsychosisClip.length - _activeAudio.time);
+		if (_cyberpsychosisAudioPaused || AudioListener.pause || Time.timeScale <= TimeEpsilon)
+		{
+			return;
+		}
+		if (!_activeAudio.isPlaying)
+		{
+			Logger.LogWarning("Cyberpsychosis audio reached its natural end.");
+			TriggerCyberpsychosisDeath();
+		}
+	}
+
+	private void UpdateCameraFov()
+	{
+		float intensity = _visualsEnabled.Value
+			? Mathf.Clamp(_cameraFovIntensity.Value, 0f, 4f)
+			: 0f;
+		if (intensity <= 0f)
+		{
+			RestoreCameraFov();
+			return;
+		}
+
+		Camera camera = ResolvePlayerCamera();
+		if (camera == null)
+		{
+			return;
+		}
+		if (_cameraFovTarget != camera)
+		{
+			RestoreCameraFov();
+			_cameraFovTarget = camera;
+		}
+
+		// Apply only our transient offset. Restoring an absolute FOV every frame
+		// overrode Railcannon zoom and any other camera mod; the filter then used
+		// the zoomed value before this method reset the visible camera again.
+		float age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
+		float desiredOffset = intensity * (1f - Mathf.Clamp01(age / 0.22f));
+		float previousOffset = _cameraFovModified ? _cameraFovAppliedOffset : 0f;
+		float baseFov = camera.fieldOfView - previousOffset;
+		float nextOffset = Mathf.Lerp(previousOffset, desiredOffset, Time.unscaledDeltaTime * 18f);
+		if (desiredOffset <= 0f && nextOffset <= 0.001f)
+		{
+			RestoreCameraFov();
+			return;
+		}
+
+		camera.fieldOfView = baseFov + nextOffset;
+		_cameraFovAppliedOffset = nextOffset;
+		_cameraFovModified = true;
+	}
+
+	private void RestoreCameraFov()
+	{
+		if (_cameraFovModified && _cameraFovTarget != null)
+		{
+			_cameraFovTarget.fieldOfView = Mathf.Max(0.01f,
+				_cameraFovTarget.fieldOfView - _cameraFovAppliedOffset);
+		}
+		_cameraFovTarget = null;
+		_cameraFovAppliedOffset = 0f;
+		_cameraFovModified = false;
+	}
+
+	private void ApplyWorldColorShift()
+	{
+		_origAmbientLight = RenderSettings.ambientLight;
+		_origAmbientSkyColor = RenderSettings.ambientSkyColor;
+		_origAmbientEquatorColor = RenderSettings.ambientEquatorColor;
+		_origAmbientGroundColor = RenderSettings.ambientGroundColor;
+		_lastAppliedAmbientLight = _origAmbientLight;
+		_lastAppliedAmbientSkyColor = _origAmbientSkyColor;
+		_lastAppliedAmbientEquatorColor = _origAmbientEquatorColor;
+		_lastAppliedAmbientGroundColor = _origAmbientGroundColor;
+		_worldShiftApplied = true;
+	}
+
+	private void UpdateWorldColorShift()
+	{
+		CaptureExternalAmbientChanges();
+		float age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
+		float ignition = 1f - Mathf.Clamp01(age / 0.2f);
+		float pulse = (Mathf.Sin(Time.unscaledTime * 2.8f) + 1f) * 0.5f;
+		Color worldColor = Color.Lerp(_worldAmbientTint, Palette[2], pulse * 0.2f);
+		float strength = Mathf.Clamp(_temporalFilterStrength.Value, 0f, 0.5f) * 0.12f + ignition * 0.025f;
+		_lastAppliedAmbientLight = Color.Lerp(_origAmbientLight, worldColor, strength);
+		_lastAppliedAmbientSkyColor = Color.Lerp(_origAmbientSkyColor, worldColor, strength);
+		_lastAppliedAmbientEquatorColor = Color.Lerp(_origAmbientEquatorColor, worldColor, strength * 0.8f);
+		_lastAppliedAmbientGroundColor = Color.Lerp(_origAmbientGroundColor, worldColor, strength * 0.6f);
+		RenderSettings.ambientLight = _lastAppliedAmbientLight;
+		RenderSettings.ambientSkyColor = _lastAppliedAmbientSkyColor;
+		RenderSettings.ambientEquatorColor = _lastAppliedAmbientEquatorColor;
+		RenderSettings.ambientGroundColor = _lastAppliedAmbientGroundColor;
+	}
+
+	private void CaptureExternalAmbientChanges()
+	{
+		if (!_worldShiftApplied)
+		{
+			return;
+		}
+
+		if (RenderSettings.ambientLight != _lastAppliedAmbientLight)
+		{
+			_origAmbientLight = RenderSettings.ambientLight;
+		}
+		if (RenderSettings.ambientSkyColor != _lastAppliedAmbientSkyColor)
+		{
+			_origAmbientSkyColor = RenderSettings.ambientSkyColor;
+		}
+		if (RenderSettings.ambientEquatorColor != _lastAppliedAmbientEquatorColor)
+		{
+			_origAmbientEquatorColor = RenderSettings.ambientEquatorColor;
+		}
+		if (RenderSettings.ambientGroundColor != _lastAppliedAmbientGroundColor)
+		{
+			_origAmbientGroundColor = RenderSettings.ambientGroundColor;
+		}
+	}
+
+	private void RestoreWorldColorShift()
+	{
+		if (_worldShiftApplied)
+		{
+			CaptureExternalAmbientChanges();
+			if (RenderSettings.ambientLight == _lastAppliedAmbientLight)
+			{
+				RenderSettings.ambientLight = _origAmbientLight;
+			}
+			if (RenderSettings.ambientSkyColor == _lastAppliedAmbientSkyColor)
+			{
+				RenderSettings.ambientSkyColor = _origAmbientSkyColor;
+			}
+			if (RenderSettings.ambientEquatorColor == _lastAppliedAmbientEquatorColor)
+			{
+				RenderSettings.ambientEquatorColor = _origAmbientEquatorColor;
+			}
+			if (RenderSettings.ambientGroundColor == _lastAppliedAmbientGroundColor)
+			{
+				RenderSettings.ambientGroundColor = _origAmbientGroundColor;
+			}
+			_worldShiftApplied = false;
+		}
+	}
+
+	private static Component ResolveLocalMovement()
+	{
+		PlayerTracker tracker = PlayerTracker.Instance;
+		if (tracker != null && tracker.playerType.ToString() == "Platformer" &&
+			tracker.pmov != null)
+		{
+			return tracker.pmov;
+		}
+		return NewMovement.Instance;
+	}
+
+	private bool PlayerActorNeedsRefresh()
+	{
+		Component current = ResolveLocalMovement();
+		return current == null || current.gameObject != _player;
+	}
+
+	private bool EnsurePlayer()
+	{
+		Component movement = ResolveLocalMovement();
+		if (movement == null || !movement.gameObject.activeInHierarchy)
+		{
+			_player = null;
+			return false;
+		}
+
+		GameObject actor = movement.gameObject;
+		if (_player != actor)
+		{
+			CleanupGhosts();
+			DestroyGhostMaterials();
+			RestorePlayerAnimatorTiming();
+			_playerRenderers = null;
+			_playerCamera = null;
+			_playerModelRoot = null;
+		}
+
+		_player = actor;
+		return SandevistanPlayerVelocityScaler.Bind(movement);
+	}
+
+	private Camera ResolvePlayerCamera()
+	{
+		PlayerTracker tracker = PlayerTracker.Instance;
+		if (tracker != null && tracker.playerType.ToString() == "Platformer" &&
+			tracker.pmov != null && tracker.pmov.platformerCamera != null)
+		{
+			Camera platformerCamera = tracker.pmov.platformerCamera.GetComponent<Camera>();
+			if (platformerCamera != null)
+			{
+				return platformerCamera;
+			}
+			Camera childCamera = tracker.pmov.platformerCamera.GetComponentInChildren<Camera>(true);
+			return childCamera != null ? childCamera : Camera.main;
+		}
+		if (CameraController.Instance != null && CameraController.Instance.cam != null)
+		{
+			return CameraController.Instance.cam;
+		}
+		return _playerCamera != null ? _playerCamera : Camera.main;
+	}
+
+	private Transform ResolvePlayerModelRoot()
+	{
+		if (_player == null)
+		{
+			return null;
+		}
+		Camera camera = ResolvePlayerCamera();
+		foreach (Animator animator in _player.GetComponentsInChildren<Animator>(true))
+		{
+			if (animator == null ||
+				(camera != null && animator.transform.IsChildOf(camera.transform)) ||
+				animator.GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
+			{
+				continue;
+			}
+			return animator.transform;
+		}
+		return null;
+	}
+
+	private Renderer[] FindPlayerRenderers()
+	{
+		_playerCamera = null;
+		_playerModelRoot = null;
+		_ghostCaptureLogged = false;
+		RestoreGhostSkinStates();
+		if (_player == null)
+		{
+			return Array.Empty<Renderer>();
+		}
+
+		// ULTRAKILL's player camera is tagged "Player", not "MainCamera", so
+		// Camera.main is null here. Resolve it from the player hierarchy; using
+		// Camera.main left the first-person viewmodel (Player/Main Camera/Guns)
+		// inside the afterimage as a weapon floating in front of the camera.
+		_playerCamera = ResolvePlayerCamera();
+		if (_playerCamera == null)
+		{
+			_playerCamera = _player.GetComponentInChildren<Camera>(true);
+		}
+
+		// Only the third-person V1 model belongs in the afterimage. The player
+		// object also holds the camera, HUD, punch and hook-arm hierarchies, and
+		// the model's own weapons live under its forearm bones.
+		_playerModelRoot = ResolvePlayerModelRoot();
+		if (_playerModelRoot == null)
+		{
+			return Array.Empty<Renderer>();
+		}
+
+		Renderer[] candidates = _playerModelRoot.GetComponentsInChildren<Renderer>(true);
+		List<Renderer> renderers = new List<Renderer>(candidates.Length);
+		foreach (Renderer candidate in candidates)
+		{
+			if (candidate == null || candidate is ParticleSystemRenderer || candidate is LineRenderer)
+			{
+				continue;
+			}
+			if (candidate is not SkinnedMeshRenderer &&
+				(candidate is not MeshRenderer || candidate.GetComponent<MeshFilter>() == null))
+			{
+				continue;
+			}
+			// BakeMesh needs live bone data; an offscreen skinned renderer can
+			// otherwise be captured in its bind pose (T-pose).
+			if (candidate is SkinnedMeshRenderer skinned && !skinned.updateWhenOffscreen)
+			{
+				_ghostSkinStates[skinned] = skinned.updateWhenOffscreen;
+				skinned.updateWhenOffscreen = true;
+			}
+			renderers.Add(candidate);
+		}
+		if (DebugLogging)
+		{
+			LogDebug("Afterimage sources: modelRoot=" + _playerModelRoot.name +
+				" renderers=" + renderers.Count +
+				" camera=" + (_playerCamera != null ? _playerCamera.name : "none") +
+				" skinnedOffscreenForced=" + _ghostSkinStates.Count);
+		}
+		return renderers.ToArray();
+	}
+
+	private void RestoreGhostSkinStates()
+	{
+		foreach (KeyValuePair<SkinnedMeshRenderer, bool> entry in _ghostSkinStates)
+		{
+			if (entry.Key != null)
+			{
+				entry.Key.updateWhenOffscreen = entry.Value;
+			}
+		}
+		_ghostSkinStates.Clear();
+	}
+
+	private void UpdatePlayerAnimatorTiming()
+	{
+		if (Time.unscaledTime >= _nextPlayerAnimatorScan && EnsurePlayer())
+		{
+			_nextPlayerAnimatorScan = Time.unscaledTime + 0.5f;
+			Animator[] animators = _player.GetComponentsInChildren<Animator>(true);
+			foreach (Animator animator in animators)
+			{
+				if (animator == null || _playerAnimatorTiming.ContainsKey(animator))
+				{
+					continue;
+				}
+
+				_playerAnimatorTiming.Add(animator, new AnimatorTimingState
+				{
+					OriginalUpdateMode = animator.updateMode,
+					OriginalSpeed = animator.speed,
+					LastAppliedUpdateMode = animator.updateMode,
+					LastAppliedSpeed = animator.speed,
+					OriginalCullingMode = animator.cullingMode,
+					LastAppliedCullingMode = animator.cullingMode
+				});
+			}
+		}
+
+		float playerRatio = EffectivePlayerSpeedRatio();
+		foreach (KeyValuePair<Animator, AnimatorTimingState> entry in _playerAnimatorTiming)
+		{
+			Animator animator = entry.Key;
+			if (animator == null)
+			{
+				continue;
+			}
+
+			AnimatorTimingState state = entry.Value;
+			if (animator.updateMode != state.LastAppliedUpdateMode)
+			{
+				state.OriginalUpdateMode = animator.updateMode;
+			}
+			if (Mathf.Abs(animator.speed - state.LastAppliedSpeed) > 0.001f)
+			{
+				state.OriginalSpeed = animator.speed;
+			}
+
+			if (animator.cullingMode != state.LastAppliedCullingMode)
+			{
+				state.OriginalCullingMode = animator.cullingMode;
+			}
+
+			float targetSpeed = state.OriginalSpeed * playerRatio;
+			animator.updateMode = AnimatorUpdateMode.UnscaledTime;
+			animator.speed = targetSpeed;
+			state.LastAppliedUpdateMode = AnimatorUpdateMode.UnscaledTime;
+			state.LastAppliedSpeed = targetSpeed;
+			// The player model sits on layer 30, which the first-person camera
+			// does not render. With CullUpdateTransforms the Animator therefore
+			// never writes bone transforms and BakeMesh captures a T-pose.
+			// Animate the player skeleton while Sandevistan is active so the
+			// afterimage uses the real pose (and the weapon stays in its hand).
+			animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+			state.LastAppliedCullingMode = AnimatorCullingMode.AlwaysAnimate;
+		}
+	}
+
+	private void RestorePlayerAnimatorTiming()
+	{
+		foreach (KeyValuePair<Animator, AnimatorTimingState> entry in _playerAnimatorTiming)
+		{
+			Animator animator = entry.Key;
+			if (animator == null)
+			{
+				continue;
+			}
+
+			AnimatorTimingState state = entry.Value;
+			if (animator.updateMode == state.LastAppliedUpdateMode)
+			{
+				animator.updateMode = state.OriginalUpdateMode;
+			}
+			if (Mathf.Abs(animator.speed - state.LastAppliedSpeed) <= 0.001f)
+			{
+				animator.speed = state.OriginalSpeed;
+			}
+			if (animator.cullingMode == state.LastAppliedCullingMode)
+			{
+				animator.cullingMode = state.OriginalCullingMode;
+			}
+		}
+
+		_playerAnimatorTiming.Clear();
+		_nextPlayerAnimatorScan = 0f;
+	}
+
+	private void SetupHarmony()
+	{
+		_harmony = new Harmony(PluginGuid);
+	}
+
+	private void TryPatchPlayerClasses()
+	{
+		if (_playerPatched || _playerPatchAttempted || _harmony == null)
+		{
+			return;
+		}
+
+		Assembly gameAssembly = null;
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			if (assembly.GetName().Name == "Assembly-CSharp")
+			{
+				gameAssembly = assembly;
+				break;
+			}
+		}
+
+		if (gameAssembly == null)
+		{
+			if (!_playerPatchUnavailableLogged)
+			{
+				Logger.LogWarning("Assembly-CSharp is not loaded yet; player movement will use the safe world-time fallback until it becomes available.");
+				_playerPatchUnavailableLogged = true;
+			}
+			return;
+		}
+
+		Type movementType = gameAssembly.GetType("NewMovement");
+		if (movementType == null)
+		{
+			try
+			{
+				foreach (Type type in gameAssembly.GetTypes())
+				{
+					if (type.Name == "NewMovement")
+					{
+						movementType = type;
+						break;
+					}
+				}
+			}
+			catch (ReflectionTypeLoadException exception)
+			{
+				foreach (Type type in exception.Types)
+				{
+					if (type != null && type.Name == "NewMovement")
+					{
+						movementType = type;
+						break;
+					}
+				}
+			}
+		}
+
+		if (movementType == null)
+		{
+			_playerPatchAttempted = true;
+			Logger.LogWarning("NewMovement was not found; world slow motion is limited to 0.55x so player controls remain usable.");
+			return;
+		}
+
+		TryPatchTimestopperTimeProvider();
+
+		MethodInfo[] movementMethods = movementType.GetMethods(
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+		foreach (MethodInfo method in movementMethods)
+		{
+			if (!method.IsAbstract && !method.IsSpecialName && method.GetMethodBody() != null)
+			{
+				PatchPlayerVelocityScope(method);
+			}
+		}
+
+		int patchedMethodCount = 0;
+		bool patchedFixedUpdate = false;
+		Patches.RewrittenTimeCalls = 0;
+		Patches.RewrittenForceCalls = 0;
+		foreach (MethodInfo method in movementMethods)
+		{
+			if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+			{
+				continue;
+			}
+
+			try
+			{
+				PatchPlayerRigidbodyCalls(method);
+				HarmonyMethod transpiler = new HarmonyMethod(
+					typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerTimeReads)));
+				_harmony.Patch(method, transpiler: transpiler);
+				patchedMethodCount++;
+				if (method.Name == "FixedUpdate")
+				{
+					patchedFixedUpdate = true;
+				}
+			}
+			catch (Exception exception)
+			{
+				Logger.LogError("Could not patch NewMovement." + method.Name + ": " + exception.Message);
+			}
+		}
+
+		int patchedStateMachines = PatchPlayerStateMachineTypes(
+			movementType,
+			skipExternalTranspilers: false);
+		PatchKnownPlayerPhysicsTypes(gameAssembly);
+		TryPatchNewMovementValues();
+		PatchPlayerWeaponClasses(gameAssembly, skipExternalTranspilers: false);
+		PatchPlatformerClasses(gameAssembly);
+		PatchHookArm(gameAssembly);
+		PatchPlayerFeedbackClasses(gameAssembly);
+		PatchRiddenRocket(gameAssembly);
+		PatchBoostedEnemyClasses(gameAssembly);
+		PatchExternalCameraMod();
+		_playerPatchAttempted = true;
+		_playerPatched = patchedFixedUpdate && patchedMethodCount > 0;
+		TryPatchSpeedometer();
+		TryPatchGroundState();
+		if (_playerPatched)
+		{
+			Logger.LogInfo("Player/world speed separation enabled; rewrote " + Patches.RewrittenTimeCalls + " time reads and " + Patches.RewrittenForceCalls + " force calls across " + patchedMethodCount + " NewMovement methods, " + patchedStateMachines + " player coroutines, and player weapon timers.");
+		}
+		else
+		{
+			Logger.LogWarning("Player physics timing could not be patched completely; world slow motion is limited to 0.55x.");
+		}
+	}
+
+	private void TryPatchNewMovementValues()
+	{
+		if (_newMovementPatched || _harmony == null)
+		{
+			return;
+		}
+
+		try
+		{
+			int installed = NewMovementPatch.Install(_harmony);
+			_newMovementPatched = installed > 0;
+			if (_newMovementPatched)
+			{
+				ApplyPhysicsSettings();
+				Logger.LogInfo("NewMovement physics patches installed: " + installed + " hooks (jump, wall jump, gravity).");
+			}
+			else
+			{
+				Logger.LogWarning("NewMovement physics patches were not installed; jump, wall jump and gravity settings stay inactive.");
+			}
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not install NewMovement physics patches: " + exception.Message);
+		}
+	}
+
+	private void TryPatchSpeedometer()
+	{
+		if (_speedometerPatched || _harmony == null)
+		{
+			return;
+		}
+
+		try
+		{
+			_speedometerPatched = SpeedometerPatch.Install(_harmony) > 0;
+			if (_speedometerPatched)
+			{
+				Logger.LogInfo("Speedometer normalized to the player clock.");
+			}
+			else
+			{
+				Logger.LogWarning("Speedometer was not found; the HUD speed readout may keep showing the physical clock.");
+			}
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not install the speedometer patch: " + exception.Message);
+		}
+	}
+
+	private void TryPatchGroundState()
+	{
+		if (_groundStatePatched || _harmony == null)
+		{
+			return;
+		}
+
+		try
+		{
+			_groundStatePatched = SandevistanGroundState.Install(_harmony) > 0;
+			if (_groundStatePatched)
+			{
+				Logger.LogInfo("Ground state assist installed (probe overrides a lost ground flag while Sandevistan is active).");
+				Logger.LogInfo("Patch status: movement=" + _playerPatched + " newMovement=" + _newMovementPatched + " speedometer=" + _speedometerPatched + " ground=" + _groundStatePatched);
+			}
+			else
+			{
+				Logger.LogWarning("GroundCheckGroup.onGround was not found; the ground probe stays diagnostic only.");
+			}
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not install the ground state assist: " + exception.Message);
+		}
+	}
+
+	private void ApplyPhysicsSettings()
+	{
+		NewMovementPatch.Configure(1f, 1f, 1f);
+	}
+
+	private void PatchKnownPlayerPhysicsTypes(Assembly gameAssembly)
+	{
+		(string TypeName, string MethodName)[] targets =
+		{
+			("GroundCheck", "UpdateState"),
+			("ClimbStep", "FixedUpdate"),
+			("CustomGravity", "FixedUpdate")
+		};
+		foreach ((string typeName, string methodName) in targets)
+		{
+			Type targetType = gameAssembly.GetType(typeName) ?? FindTypeBySimpleName(gameAssembly, typeName);
+			MethodInfo target = targetType == null ? null : AccessTools.Method(targetType, methodName);
+			if (target == null || target.IsAbstract || target.GetMethodBody() == null)
+			{
+				continue;
+			}
+			PatchPlayerVelocityScope(target);
+			PatchPlayerRigidbodyCalls(target);
+			if (GetExternalTranspilerOwner(target) != null)
+			{
+				continue;
+			}
+			try
+			{
+				_harmony.Patch(target, transpiler: new HarmonyMethod(
+					typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerTimeReads))));
+				Logger.LogInfo("Patched player physics timing: " + typeName + "." + methodName);
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not patch " + typeName + "." + methodName + ": " + exception.Message);
+			}
+		}
+
+		// ULTRAKILL also uses an AddForce helper component. Patch its instance
+		// methods, but the velocity scope only activates when that component belongs
+		// to the player hierarchy; enemy instances remain untouched.
+		Type forceType = gameAssembly.GetType("AddForce") ?? FindTypeBySimpleName(gameAssembly, "AddForce");
+		if (forceType == null)
+		{
+			return;
+		}
+
+		foreach (MethodInfo method in forceType.GetMethods(
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+		{
+			if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+			{
+				continue;
+			}
+			PatchPlayerVelocityScope(method);
+			PatchPlayerRigidbodyCalls(method);
+			if (GetExternalTranspilerOwner(method) != null)
+			{
+				continue;
+			}
+			try
+			{
+				_harmony.Patch(method, transpiler: new HarmonyMethod(
+					typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerTimeReads))));
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not patch player AddForce helper " + method.Name + ": " + exception.Message);
+			}
+		}
+	}
+
+
+	private void PatchPlayerRigidbodyCalls(MethodBase method)
+	{
+		try
+		{
+			_harmony.Patch(method, transpiler: new HarmonyMethod(
+				typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerRigidbodyCalls))));
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not patch Rigidbody calls in " + method.DeclaringType?.Name + "." + method.Name + ": " + exception.Message);
+		}
+	}
+
+	private void PatchPlayerVelocityScope(MethodBase method)
+	{
+		try
+		{
+			_harmony.Patch(
+				method,
+				prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.EnterPlayerVelocityScope))),
+				finalizer: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitPlayerVelocityScope))));
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not add player-velocity scope to " + method.DeclaringType?.Name + "." + method.Name + ": " + exception.Message);
+		}
+	}
+
+	private bool TryPatchTimestopperTimeProvider()
+	{
+		if (_timestopperHooksInstalled)
+		{
+			return true;
+		}
+		if (_harmony == null)
+		{
+			return false;
+		}
+
+		Type timestopperType = null;
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			timestopperType = assembly.GetType("The_Timestopper.Timestopper", throwOnError: false);
+			if (timestopperType != null)
+			{
+				break;
+			}
+		}
+
+		if (timestopperType == null)
+		{
+			return false;
+		}
+
+		MethodInfo deltaTimeGetter = AccessTools.PropertyGetter(timestopperType, "playerDeltaTime");
+		MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(timestopperType, "playerFixedDeltaTime");
+		MethodInfo timeScaleGetter = AccessTools.PropertyGetter(timestopperType, "playerTimeScale");
+		if (deltaTimeGetter == null || fixedDeltaTimeGetter == null || timeScaleGetter == null)
+		{
+			return false;
+		}
+
+		try
+		{
+			MethodInfo stopTimeMethod = AccessTools.Method(timestopperType, "StopTime", new[] { typeof(float) });
+			if (stopTimeMethod != null)
+			{
+				_harmony.Patch(stopTimeMethod, prefix: new HarmonyMethod(
+					typeof(Patches).GetMethod(nameof(Patches.BeforeTimestopperStopTime))));
+			}
+			_harmony.Patch(deltaTimeGetter, postfix: new HarmonyMethod(
+				typeof(Patches).GetMethod(nameof(Patches.OverrideTimestopperDeltaTime))));
+			_harmony.Patch(fixedDeltaTimeGetter, postfix: new HarmonyMethod(
+				typeof(Patches).GetMethod(nameof(Patches.OverrideTimestopperFixedDeltaTime))));
+			_harmony.Patch(timeScaleGetter, postfix: new HarmonyMethod(
+				typeof(Patches).GetMethod(nameof(Patches.OverrideTimestopperTimeScale))));
+			_timestopperHooksInstalled = true;
+			return true;
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not connect to The Timestopper's player-time hooks: " + exception.Message);
+			return false;
+		}
+	}
+
+	private void PatchPlatformerClasses(Assembly gameAssembly)
+	{
+		Type platformerType = gameAssembly.GetType("PlatformerMovement") ??
+			FindTypeBySimpleName(gameAssembly, "PlatformerMovement");
+		if (platformerType == null)
+		{
+			Logger.LogWarning("PlatformerMovement was not found; Clash remains unavailable.");
+			return;
+		}
+
+		int patched = 0;
+		foreach (MethodInfo method in platformerType.GetMethods(
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+		{
+			if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null ||
+				!MethodUsesEnemyClock(method))
+			{
+				continue;
+			}
+			try
+			{
+				PatchPlayerVelocityScope(method);
+				PatchPlayerRigidbodyCalls(method);
+				_harmony.Patch(method, transpiler: new HarmonyMethod(
+					typeof(Patches).GetMethod(nameof(Patches.ReplacePlatformerTimeReads))));
+				patched++;
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not patch PlatformerMovement." + method.Name + ": " + exception.Message);
+			}
+		}
+		Logger.LogInfo("Clash local-player timing installed across " + patched +
+			" PlatformerMovement methods; remote network rigs are not modified.");
+	}
+
+	private void PatchPlayerWeaponClasses(Assembly gameAssembly, bool skipExternalTranspilers)
+	{
+		foreach (string typeName in PlayerWeaponTypeNames)
+		{
+			Type weaponType = gameAssembly.GetType(typeName) ??
+				FindTypeBySimpleName(gameAssembly, typeName);
+			if (weaponType == null)
+			{
+				continue;
+			}
+
+			foreach (MethodInfo method in weaponType.GetMethods(
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+				{
+					continue;
+				}
+
+				PatchPlayerVelocityScope(method);
+				PatchPlayerRigidbodyCalls(method);
+				if (skipExternalTranspilers && GetExternalTranspilerOwner(method) != null)
+				{
+					continue;
+				}
+
+				try
+				{
+					_harmony.Patch(method,
+						transpiler: new HarmonyMethod(
+							typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerArmamentTimeReads))));
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not patch player weapon timing " +
+						weaponType.Name + "." + method.Name + ": " + exception.Message);
+				}
+			}
+
+			PatchPlayerStateMachineTypes(weaponType, skipExternalTranspilers, useWeaponClock: true);
+		}
+	}
+
+	private void PatchHookArm(Assembly gameAssembly)
+	{
+		Type hookType = gameAssembly.GetType("HookArm") ?? FindTypeBySimpleName(gameAssembly, "HookArm");
+		if (hookType == null)
+		{
+			Logger.LogWarning("HookArm was not found; Whiplash remains on the world clock.");
+			return;
+		}
+
+		string[] methodNames = { "Update", "FixedUpdate", "SemiBlockCheck", "UpdateLineRendererPositions" };
+		foreach (string methodName in methodNames)
+		{
+			MethodInfo method = hookType.GetMethod(methodName,
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			if (method == null || method.IsAbstract || method.GetMethodBody() == null)
+			{
+				continue;
+			}
+			try
+			{
+				PatchPlayerVelocityScope(method);
+				PatchPlayerRigidbodyCalls(method);
+				string transpilerName = methodName == "FixedUpdate"
+					? nameof(Patches.ReplaceHookArmFixedUpdateTimeReads)
+					: nameof(Patches.ReplacePlayerArmamentTimeReads);
+				_harmony.Patch(method,
+					transpiler: new HarmonyMethod(typeof(Patches).GetMethod(transpilerName)));
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not patch HookArm." + methodName + ": " + exception.Message);
+			}
+		}
+		Logger.LogInfo("HookArm real-time 1.0 coverage installed; anti-HP time reads preserved=" +
+			Patches.PreservedHookArmAntiHpReads + " (expected 2).");
+	}
+
+	private void PatchPlayerFeedbackClasses(Assembly gameAssembly)
+	{
+		foreach (string typeName in PlayerFeedbackTypeNames)
+		{
+			Type feedbackType = gameAssembly.GetType(typeName) ??
+				FindTypeBySimpleName(gameAssembly, typeName);
+			if (feedbackType == null)
+			{
+				continue;
+			}
+
+			int patchedMethods = 0;
+			foreach (MethodInfo method in feedbackType.GetMethods(
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+				{
+					continue;
+				}
+
+				try
+				{
+					_harmony.Patch(method,
+						postfix: feedbackType.Name == "TimeController"
+							? new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ReassertSandevistanTime)))
+							: null,
+						transpiler: new HarmonyMethod(
+							typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerWeaponTimeReads))));
+					patchedMethods++;
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not patch player feedback timing " +
+						feedbackType.Name + "." + method.Name + ": " + exception.Message);
+				}
+			}
+
+			int patchedCoroutines = PatchPlayerStateMachineTypes(feedbackType, skipExternalTranspilers: false);
+			if (DebugLogging)
+			{
+				LogDebug("Player feedback timing: " + feedbackType.Name +
+					" methods=" + patchedMethods + " coroutines=" + patchedCoroutines);
+			}
+		}
+	}
+
+	private void PatchRiddenRocket(Assembly gameAssembly)
+	{
+		Type grenadeType = gameAssembly.GetType("Grenade") ?? FindTypeBySimpleName(gameAssembly, "Grenade");
+		if (grenadeType == null)
+		{
+			return;
+		}
+
+		foreach (MethodInfo method in grenadeType.GetMethods(
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+		{
+			if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+			{
+				continue;
+			}
+
+			try
+			{
+				if (method.Name == "FixedUpdate")
+				{
+					_harmony.Patch(method,
+						prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.RiddenRocketSpeedPrefix))),
+						postfix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.RiddenRocketSpeedPostfix))),
+						transpiler: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ReplaceRiddenRocketTimeReads))));
+				}
+				else
+				{
+					_harmony.Patch(method,
+						transpiler: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ReplaceRiddenRocketTimeReads))));
+				}
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not patch ridden rocket timing " +
+					method.Name + ": " + exception.Message);
+			}
+		}
+	}
+
+	private void PatchBoostedEnemyClasses(Assembly gameAssembly)
+	{
+		int patchedMethods = 0;
+		int patchedCoroutines = 0;
+		Type enemyIdentifierType = gameAssembly.GetType("EnemyIdentifier") ??
+			FindTypeBySimpleName(gameAssembly, "EnemyIdentifier");
+		MethodInfo identifierAwake = enemyIdentifierType?.GetMethod("Awake",
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+		MethodInfo identifierStart = enemyIdentifierType?.GetMethod("Start",
+			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+		if (identifierAwake != null && identifierStart != null)
+		{
+			HarmonyMethod designationPostfix = new HarmonyMethod(
+				typeof(Patches).GetMethod(nameof(Patches.DesignateEnemyOnSpawn)));
+			_harmony.Patch(identifierAwake, postfix: designationPostfix);
+			// Start does not reroll: it only retries ApplyDesignatedBoost after the
+			// enemy's health, animator and navigation references are initialized.
+			_harmony.Patch(identifierStart, postfix: designationPostfix);
+		}
+		else
+		{
+			Logger.LogWarning("EnemyIdentifier.Awake/Start was not found; persistent enemy Sandevistan designations cannot be installed.");
+		}
+
+		foreach (string methodName in new[] { "ConfigureSpeed", "ApplySpeedModifiers" })
+		{
+			MethodInfo speedMethod = typeof(Enemy).GetMethod(methodName,
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			if (speedMethod != null)
+			{
+				_harmony.Patch(speedMethod,
+					postfix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.RecaptureEnemyBaseMotion))));
+			}
+		}
+
+		Type enemyScriptType = gameAssembly.GetType("EnemyScript") ?? FindTypeBySimpleName(gameAssembly, "EnemyScript");
+		Type[] allTypes;
+		try
+		{
+			allTypes = gameAssembly.GetTypes();
+		}
+		catch (ReflectionTypeLoadException exception)
+		{
+			allTypes = exception.Types;
+		}
+
+		foreach (Type type in allTypes)
+		{
+			if (type == null)
+			{
+				continue;
+			}
+			bool isEnemyBase = type == typeof(Enemy) || type == enemyScriptType;
+			bool isEnemy = isEnemyBase || typeof(Enemy).IsAssignableFrom(type) ||
+				(enemyScriptType != null && enemyScriptType.IsAssignableFrom(type));
+			if (!isEnemy && type.Name != "Projectile")
+			{
+				continue;
+			}
+			if (type.IsAbstract || type.IsInterface)
+			{
+				continue;
+			}
+
+			foreach (MethodInfo method in type.GetMethods(
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+				{
+					continue;
+				}
+				bool isProjectileStart = type.Name == "Projectile" && method.Name == "Start";
+				if (!isProjectileStart && !MethodUsesEnemyClock(method))
+				{
+					continue;
+				}
+				try
+				{
+					HarmonyMethod prefix = new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.EnterEnemyScope)));
+					HarmonyMethod postfix = new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitEnemyScope)));
+					bool animatorFeedsRigidbody =
+						(type.Name == "ZombieMelee" && method.Name == "Update") ||
+						(type.Name == "Guttertank" && method.Name == "FixedUpdate") ||
+						(type.Name == "ZombieProjectiles" &&
+							(method.Name == "FixedUpdate" || method.Name == "LateUpdate"));
+					HarmonyMethod transpiler = new HarmonyMethod(typeof(Patches).GetMethod(animatorFeedsRigidbody
+						? nameof(Patches.ReplaceBoostedEnemyAnimatorSpeedReads)
+						: nameof(Patches.ReplaceBoostedEnemyTimeReads)));
+
+					// One wrapper per method. A second speed prefix/postfix pair used a
+					// different __state type and broke Harmony's IL wrapper. Velocity
+					// conversion below already covers projectile movement.
+					_harmony.Patch(method, prefix: prefix, postfix: postfix, transpiler: transpiler);
+
+					if (type.Name == "Projectile" && method.Name == "Start")
+					{
+						_harmony.Patch(method,
+							postfix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.MarkEnemyProjectile))));
+					}
+					patchedMethods++;
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not patch boosted enemy timing " +
+						type.Name + "." + method.Name + ": " + exception.Message);
+				}
+			}
+			foreach (Type nestedType in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				MethodInfo moveNext = nestedType.GetMethod(
+					"MoveNext",
+					BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+				if (moveNext == null || moveNext.IsAbstract || moveNext.GetMethodBody() == null ||
+					!MethodUsesEnemyClock(moveNext))
+				{
+					continue;
+				}
+				try
+				{
+					_harmony.Patch(moveNext,
+						prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.EnterEnemyScope))),
+						postfix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitEnemyScope))),
+						transpiler: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ReplaceBoostedEnemyTimeReads))));
+					patchedCoroutines++;
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not patch boosted enemy coroutine " +
+						nestedType.Name + ": " + exception.Message);
+				}
+			}
+		}
+		Logger.LogInfo("Enemy Sandevistan clock coverage: " + patchedMethods +
+			" methods and " + patchedCoroutines + " coroutines (IL filtered).");
+	}
+
+	private static bool MethodUsesEnemyClock(MethodBase method)
+	{
+		byte[] il = method.GetMethodBody()?.GetILAsByteArray();
+		if (il == null || il.Length < 5)
+		{
+			return false;
+		}
+
+		List<MethodBase> clockMembers = new List<MethodBase>
+		{
+			AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime)),
+			AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime)),
+			AccessTools.PropertyGetter(typeof(Time), nameof(Time.time)),
+			AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedTime)),
+			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) }),
+			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) }),
+			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes),
+			AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(TimeSince) }),
+			AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(float) }),
+			AccessTools.PropertyGetter(typeof(Rigidbody), nameof(Rigidbody.velocity)),
+			AccessTools.PropertySetter(typeof(Rigidbody), nameof(Rigidbody.velocity)),
+			AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3), typeof(ForceMode) }),
+			AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3) }),
+			AccessTools.Constructor(typeof(WaitForSeconds), new[] { typeof(float) })
+		};
+		HashSet<MethodBase> clockMemberSet = new HashSet<MethodBase>();
+		foreach (MethodBase member in clockMembers)
+		{
+			if (member != null)
+			{
+				clockMemberSet.Add(member);
+			}
+		}
+
+		for (int i = 0; i <= il.Length - 5; i++)
+		{
+			byte opcode = il[i];
+			if (opcode != 0x28 && opcode != 0x6f && opcode != 0x73)
+			{
+				continue;
+			}
+			MethodBase calledMethod;
+			try
+			{
+				// Calls to Unity use MemberRef tokens, not the MethodDef token of the
+				// defining assembly. Resolve the operand before comparing it.
+				calledMethod = method.Module.ResolveMethod(BitConverter.ToInt32(il, i + 1));
+			}
+			catch (Exception)
+			{
+				continue;
+			}
+			if (calledMethod != null && clockMemberSet.Contains(calledMethod))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// ImprovedCameraMovement (ukmod_improvedcamera) drives its springs, shake and
+	// view-roll from CameraController.LateUpdate with the world clock, so its
+	// recovery and animations stalled during Sandevistan. Move it to the player clock.
+	private void PatchExternalCameraMod()
+	{
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			if (assembly.GetName().Name != "ukmod_improvedcamera")
+			{
+				continue;
+			}
+
+			Type[] types;
+			try
+			{
+				types = assembly.GetTypes();
+			}
+			catch (ReflectionTypeLoadException exception)
+			{
+				types = exception.Types;
+			}
+
+			int patched = 0;
+			foreach (Type type in types)
+			{
+				if (type == null || type.IsAbstract || type.IsInterface)
+				{
+					continue;
+				}
+				foreach (MethodInfo method in type.GetMethods(
+					BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+				{
+					if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+					{
+						continue;
+					}
+					try
+					{
+						_harmony.Patch(method,
+							transpiler: new HarmonyMethod(
+								typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerWeaponTimeReads))));
+						patched++;
+					}
+					catch (Exception exception)
+					{
+						Logger.LogWarning("Could not patch ImprovedCameraMovement " +
+							type.Name + "." + method.Name + ": " + exception.Message);
+					}
+				}
+			}
+			Logger.LogInfo("ImprovedCameraMovement compatibility: " + patched + " methods moved to the player clock.");
+			return;
+		}
+	}
+
+	private static Type FindTypeBySimpleName(Assembly assembly, string typeName)
+	{
+		try
+		{
+			foreach (Type type in assembly.GetTypes())
+			{
+				if (type.Name == typeName)
+				{
+					return type;
+				}
+			}
+		}
+		catch (ReflectionTypeLoadException exception)
+		{
+			foreach (Type type in exception.Types)
+			{
+				if (type != null && type.Name == typeName)
+				{
+					return type;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	private int PatchPlayerStateMachineTypes(
+		Type parentType,
+		bool skipExternalTranspilers = true,
+		bool useWeaponClock = false)
+	{
+		int patchedCount = 0;
+		foreach (Type nestedType in parentType.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+		{
+			MethodInfo moveNext = nestedType.GetMethod(
+				"MoveNext",
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			if (moveNext == null || moveNext.IsAbstract || moveNext.GetMethodBody() == null)
+			{
+				continue;
+			}
+
+			PatchPlayerVelocityScope(moveNext);
+			PatchPlayerRigidbodyCalls(moveNext);
+			if (skipExternalTranspilers && GetExternalTranspilerOwner(moveNext) != null)
+			{
+				continue;
+			}
+
+			try
+			{
+				string transpilerName = useWeaponClock
+					? nameof(Patches.ReplacePlayerArmamentTimeReads)
+					: nameof(Patches.ReplacePlayerTimeReads);
+				_harmony.Patch(moveNext,
+					transpiler: new HarmonyMethod(
+						typeof(Patches).GetMethod(transpilerName)));
+				patchedCount++;
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not patch player coroutine " +
+					nestedType.Name + ": " + exception.Message);
+			}
+		}
+
+		return patchedCount;
+	}
+
+	private string GetExternalTranspilerOwner(MethodInfo method)
+	{
+		HarmonyLib.Patches patches = Harmony.GetPatchInfo(method);
+		if (patches?.Transpilers == null)
+		{
+			return null;
+		}
+
+		foreach (Patch transpiler in patches.Transpilers)
+		{
+			if (transpiler.owner != PluginGuid)
+			{
+				return transpiler.owner;
+			}
+		}
+
+		return null;
+	}
+
+	private void TrySpawnGhost()
+	{
+		if (!_visualsEnabled.Value || !_afterimagesEnabled.Value || _ghostShader == null || !EnsurePlayer())
+		{
+			return;
+		}
+		if (_playerRenderers == null || _playerRenderers.Length == 0)
+		{
+			return;
+		}
+		Vector3 position = _player.transform.position;
+		float now = Time.unscaledTime;
+		float elapsed = Mathf.Max(now - _lastMotionSampleTime, 0.0001f);
+		float speed = (position - _lastMotionSamplePos).magnitude / elapsed;
+		float speedFactor = Mathf.InverseLerp(1.5f, 18f, speed);
+		_lastMotionSamplePos = position;
+		_lastMotionSampleTime = now;
+
+		float spacing = Mathf.Clamp(_ghostSpacing.Value, 0.05f, 2f) * Mathf.Lerp(1f, 0.55f, speedFactor);
+		float distance = (position - _lastGhostPos).magnitude;
+		if (distance < spacing)
+		{
+			_nextGhostTime = now + 0.03f;
+			return;
+		}
+
+		int quality = Mathf.Clamp(_visualQuality.Value, 1, 3);
+		float qualityIntervalScale = quality == 1 ? 1.35f : quality == 3 ? 0.78f : 1f;
+		float interval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f) *
+			qualityIntervalScale * Mathf.Lerp(1f, 0.65f, speedFactor);
+		_nextGhostTime = now + interval;
+
+		int maxGhosts = Mathf.Clamp(_maxGhosts.Value, 1, 96);
+		maxGhosts = Mathf.RoundToInt(maxGhosts * (quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f));
+		maxGhosts = Mathf.Clamp(maxGhosts, 1, 96);
+		if (_activeGhosts.Count >= maxGhosts)
+		{
+			_lastGhostPos = position;
+			return;
+		}
+
+		GhostSnapshot snapshot = _ghostPool.Count > 0 ? _ghostPool.Pop() : CreateGhostSnapshot();
+		if (snapshot == null)
+		{
+			if (!_warnedSnapshotFailure)
+			{
+				Logger.LogWarning((object)"Could not create an afterimage from the player's renderers.");
+				_warnedSnapshotFailure = true;
+			}
+			_nextGhostTime = Time.unscaledTime + 0.5f;
+			return;
+		}
+
+		CaptureGhost(snapshot, position, _player.transform.rotation);
+		snapshot.SpawnedAt = Time.unscaledTime;
+		snapshot.Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 1.5f);
+		snapshot.MotionIntensity = speedFactor;
+		snapshot.Root.SetActive(true);
+		_activeGhosts.Add(snapshot);
+		_lastGhostPos = position;
+	}
+
+	private GhostSnapshot CreateGhostSnapshot()
+	{
+		if (_ghostShader == null)
+		{
+			return null;
+		}
+
+		GhostSnapshot snapshot = new GhostSnapshot();
+		snapshot.Root = new GameObject("SandevistanAfterimage");
+		snapshot.Root.layer = 2;
+		snapshot.Root.SetActive(false);
+		if (_playerRenderers != null)
+		{
+			foreach (Renderer source in _playerRenderers)
+		{
+			if (source == null)
+			{
+				continue;
+			}
+
+			SkinnedMeshRenderer skinnedRenderer = source as SkinnedMeshRenderer;
+			MeshFilter sourceMeshFilter = skinnedRenderer == null ? source.GetComponent<MeshFilter>() : null;
+			if (skinnedRenderer == null && (sourceMeshFilter == null || sourceMeshFilter.sharedMesh == null))
+			{
+				continue;
+			}
+
+			GameObject partObject = new GameObject(source.name);
+			partObject.layer = 2;
+			// BakeMesh already contains the deformed pose in renderer space. A
+			// direct world-space part avoids replaying bone/ancestor scales.
+			partObject.transform.SetParent(snapshot.Root.transform, false);
+			MeshFilter meshFilter = partObject.AddComponent<MeshFilter>();
+			MeshRenderer meshRenderer = partObject.AddComponent<MeshRenderer>();
+			meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
+			meshRenderer.receiveShadows = false;
+			meshRenderer.lightProbeUsage = LightProbeUsage.Off;
+			meshRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+			GhostPart part = new GhostPart
+			{
+				SourceRenderer = source,
+				SourceTransform = source.transform,
+				SourceSkinnedRenderer = skinnedRenderer,
+				SnapshotTransform = partObject.transform,
+				SnapshotMeshFilter = meshFilter,
+				SnapshotRenderer = meshRenderer,
+				PropertyBlock = new MaterialPropertyBlock()
+			};
+
+			if (skinnedRenderer != null)
+			{
+				part.BakedMesh = new Mesh { name = "SandevistanAfterimageMesh" };
+				meshFilter.sharedMesh = part.BakedMesh;
+			}
+			else
+			{
+				meshFilter.sharedMesh = sourceMeshFilter.sharedMesh;
+			}
+
+			Material[] sourceMaterials = source.sharedMaterials;
+			if (sourceMaterials.Length == 0)
+			{
+				meshRenderer.sharedMaterial = GetGhostMaterial(null);
+			}
+			else
+			{
+				Material[] ghostMaterials = new Material[sourceMaterials.Length];
+				for (int i = 0; i < sourceMaterials.Length; i++)
+				{
+					ghostMaterials[i] = GetGhostMaterial(sourceMaterials[i]);
+				}
+				meshRenderer.sharedMaterials = ghostMaterials;
+			}
+			snapshot.Parts.Add(part);
+		}
+		}
+
+		if (snapshot.Parts.Count == 0)
+		{
+			UnityEngine.Object.Destroy(snapshot.Root);
+			return null;
+		}
+		return snapshot;
+	}
+
+	private Material GetGhostMaterial(Material source)
+	{
+		if (source == null && _defaultGhostMaterial != null)
+		{
+			return _defaultGhostMaterial;
+		}
+		if (source != null && _ghostMaterialCache.TryGetValue(source, out Material cached))
+		{
+			return cached;
+		}
+
+		Material material = new Material(_ghostShader)
+		{
+			name = "SandevistanAfterimageMaterial",
+			renderQueue = 3000
+		};
+		if (source != null && source.mainTexture != null)
+		{
+			material.mainTexture = source.mainTexture;
+		}
+		if (source != null)
+		{
+			_ghostMaterialCache.Add(source, material);
+		}
+		else
+		{
+			_defaultGhostMaterial = material;
+		}
+		return material;
+	}
+
+	private void CaptureGhost(GhostSnapshot snapshot, Vector3 position, Quaternion rotation)
+	{
+		Vector3 manualOffset = new Vector3(
+			Mathf.Clamp(_ghostOffsetX.Value, -5f, 5f),
+			Mathf.Clamp(_ghostOffsetY.Value, -5f, 5f),
+			Mathf.Clamp(_ghostOffsetZ.Value, -5f, 5f));
+		Quaternion manualRotation = Quaternion.Euler(
+			Mathf.Clamp(_ghostPitch.Value, -180f, 180f),
+			Mathf.Clamp(_ghostYaw.Value, -180f, 180f),
+			Mathf.Clamp(_ghostRoll.Value, -180f, 180f));
+		Vector3 modelOrigin = _playerModelRoot != null ? _playerModelRoot.position : position;
+		Vector3 basePosition = modelOrigin + rotation * manualOffset;
+		Quaternion baseRotation = rotation * manualRotation;
+		Quaternion inverseBaseRotation = Quaternion.Inverse(baseRotation);
+		snapshot.Root.transform.position = basePosition;
+		snapshot.Root.transform.rotation = baseRotation;
+		snapshot.Root.transform.localScale = Vector3.one;
+
+		foreach (GhostPart part in snapshot.Parts)
+		{
+			if (part.SnapshotRenderer == null || part.SnapshotTransform == null ||
+				part.SourceRenderer == null || part.SourceTransform == null)
+			{
+				part.CapturedVisible = false;
+				if (part.SnapshotRenderer != null)
+				{
+					part.SnapshotRenderer.enabled = false;
+				}
+				continue;
+			}
+
+			// BakeMesh produces vertices relative to the source renderer. Preserve
+			// that renderer's world transform instead of replaying its bone hierarchy.
+			part.SnapshotTransform.localPosition = inverseBaseRotation *
+				(part.SourceTransform.position - basePosition);
+			part.SnapshotTransform.localRotation = inverseBaseRotation *
+				part.SourceTransform.rotation;
+			part.SnapshotTransform.localScale = part.SourceSkinnedRenderer != null
+				? Vector3.one
+				: part.SourceTransform.lossyScale;
+			part.CapturedVisible = part.SourceRenderer.enabled && part.SourceRenderer.gameObject.activeInHierarchy;
+			part.SnapshotRenderer.enabled = part.CapturedVisible;
+			if (part.CapturedVisible && part.SourceSkinnedRenderer != null)
+			{
+				// Bake nested weapon scales into the snapshot; the clone uses unit scale.
+				part.SourceSkinnedRenderer.BakeMesh(part.BakedMesh, useScale: true);
+				part.BakedMesh.RecalculateBounds();
+			}
+			if (DebugLogging && !_ghostCaptureLogged)
+			{
+				LogDebug("Afterimage part " + part.SourceTransform.name +
+					" srcBounds=" + part.SourceRenderer.bounds.size.ToString("0.000") +
+					" ghostBounds=" + part.SnapshotRenderer.bounds.size.ToString("0.000") +
+					" srcCenter=" + part.SourceRenderer.bounds.center.ToString("0.00") +
+					" ghostCenter=" + part.SnapshotRenderer.bounds.center.ToString("0.00") +
+					" bakedVerts=" + (part.BakedMesh != null ? part.BakedMesh.vertexCount : -1) +
+					" bakedLocalBounds=" + (part.BakedMesh != null ? part.BakedMesh.bounds.size.ToString("0.000") : "n/a") +
+					" srcPos=" + part.SourceTransform.position.ToString("0.00") +
+					" ghostPos=" + part.SnapshotTransform.position.ToString("0.00") +
+					" lossyScale=" + part.SourceTransform.lossyScale.ToString("0.000"));
+			}
+		}
+		// Calibrated against V1: a user-facing value of 1 reproduces the former
+		// visual size at 0.3206244, while remaining a relative scale control.
+		const float V1ReferenceScale = 0.3206244f;
+		float requestedScale = Mathf.Clamp(_ghostScale.Value, 0.1f, 3f);
+		// Preserve 1 as the calibrated size, but make the upper range visibly
+		// useful: 3 now has 3x the former maximum visual scale.
+		float expandedScale = requestedScale * requestedScale;
+		snapshot.Root.transform.localScale = Vector3.one * (expandedScale * V1ReferenceScale);
+		_ghostCaptureLogged = true;
+	}
+
+	private void UpdateGhosts()
+	{
+		Camera camera = ResolvePlayerCamera();
+		for (int i = _activeGhosts.Count - 1; i >= 0; i--)
+		{
+			GhostSnapshot snapshot = _activeGhosts[i];
+			snapshot.Age = Mathf.Clamp01((Time.unscaledTime - snapshot.SpawnedAt) / snapshot.Lifetime);
+			if (snapshot.Age >= 1f)
+			{
+				snapshot.Root.SetActive(false);
+				_ghostPool.Push(snapshot);
+				_activeGhosts.RemoveAt(i);
+				continue;
+			}
+
+			Color color = Color.Lerp(
+				GetGhostColor(snapshot.Age),
+				new Color(0.55f, 1f, 0.75f, 1f),
+				snapshot.MotionIntensity * 0.25f) * Mathf.Clamp(_ghostIntensity.Value, 0.5f, 3f);
+			float fade = Mathf.Pow(1f - snapshot.Age, Mathf.Clamp(_ghostFadeExponent.Value, 0.5f, 4f));
+			color.a = Mathf.Clamp01(_ghostOpacity.Value) *
+				Mathf.Lerp(0.55f, 1f, snapshot.MotionIntensity) * fade;
+			foreach (GhostPart part in snapshot.Parts)
+			{
+				if (part.SnapshotRenderer == null || part.PropertyBlock == null)
+				{
+					continue;
+				}
+				bool visible = part.CapturedVisible;
+				if (visible && camera != null)
+				{
+					Bounds bounds = part.SnapshotRenderer.bounds;
+					Vector3 nearestPoint = bounds.ClosestPoint(camera.transform.position);
+					float clearance = Mathf.Clamp(_cameraClearance.Value, 0.1f, 1.5f);
+					if (bounds.Contains(camera.transform.position) ||
+						(Vector3.SqrMagnitude(nearestPoint - camera.transform.position) < clearance * clearance &&
+							Vector3.Dot(bounds.center - camera.transform.position, camera.transform.forward) > -0.25f))
+					{
+						visible = false;
+					}
+				}
+				part.SnapshotRenderer.enabled = visible;
+				part.PropertyBlock.Clear();
+				part.PropertyBlock.SetColor(ColorPropertyId, color);
+				part.PropertyBlock.SetColor(BaseColorPropertyId, color);
+				part.SnapshotRenderer.SetPropertyBlock(part.PropertyBlock);
+			}
+		}
+	}
+
+	private static Color GetGhostColor(float age)
+	{
+		float segment = Mathf.Clamp01(age) * 3f;
+		if (segment < 1f)
+		{
+			return Color.Lerp(Palette[0], Palette[1], segment);
+		}
+		if (segment < 2f)
+		{
+			return Color.Lerp(Palette[1], Palette[2], segment - 1f);
+		}
+		return Color.Lerp(Palette[2], Palette[3], segment - 2f);
+	}
+
+	private void CleanupGhosts()
+	{
+		foreach (GhostSnapshot snapshot in _activeGhosts)
+		{
+			DestroyGhostSnapshot(snapshot);
+		}
+		foreach (GhostSnapshot snapshot in _ghostPool)
+		{
+			DestroyGhostSnapshot(snapshot);
+		}
+		_activeGhosts.Clear();
+		_ghostPool.Clear();
+	}
+
+	private static void DestroyGhostSnapshot(GhostSnapshot snapshot)
+	{
+		if (snapshot == null)
+		{
+			return;
+		}
+		foreach (GhostPart part in snapshot.Parts)
+		{
+			if (part.BakedMesh != null)
+			{
+				UnityEngine.Object.Destroy(part.BakedMesh);
+			}
+		}
+		if (snapshot.Root != null)
+		{
+			UnityEngine.Object.Destroy(snapshot.Root);
+		}
+	}
+
+	private void DestroyGhostMaterials()
+	{
+		foreach (Material material in _ghostMaterialCache.Values)
+		{
+			if (material != null)
+			{
+				UnityEngine.Object.Destroy(material);
+			}
+		}
+		_ghostMaterialCache.Clear();
+		if (_defaultGhostMaterial != null)
+		{
+			UnityEngine.Object.Destroy(_defaultGhostMaterial);
+			_defaultGhostMaterial = null;
+		}
+	}
+
+	private Shader ResolveGhostShader()
+	{
+		string[] array = new string[3] { "Sprites/Default", "UI/Default", "Legacy Shaders/Particles/Alpha Blended" };
+		for (int i = 0; i < array.Length; i++)
+		{
+			Shader val = Shader.Find(array[i]);
+			if ((Object)(object)val != (Object)null)
+			{
+				return val;
+			}
+		}
+		return null;
+	}
+
+	private void SetupAudio()
+	{
+		_audio = ((Component)this).gameObject.AddComponent<AudioSource>();
+		_audio.playOnAwake = false;
+		_audio.spatialBlend = 0f;
+		_audio.ignoreListenerPause = false;
+		_activeAudio = ((Component)this).gameObject.AddComponent<AudioSource>();
+		_activeAudio.playOnAwake = false;
+		_activeAudio.loop = true;
+		_activeAudio.spatialBlend = 0f;
+		_activeAudio.ignoreListenerPause = false;
+		string directoryName = Path.GetDirectoryName(((BaseUnityPlugin)this).Info.Location);
+		string startPath = Path.Combine(directoryName, "sandevistan_start.wav");
+		string activePath = Path.Combine(directoryName, "sandevistan_active.wav");
+		string endPath = Path.Combine(directoryName, "sandevistan_end.wav");
+		_startClip = LoadOptionalWav(startPath, "SandevistanStart");
+		_activeClip = LoadOptionalWav(activePath, "SandevistanActive");
+		_endClip = LoadOptionalWav(endPath, "SandevistanEnd");
+		_cyberpsychosisClip = LoadOptionalWav(Path.Combine(directoryName, "cyberpsichosis.wav"), "Cyberpsychosis");
+		if (_cyberpsychosisClip != null)
+		{
+			Logger.LogInfo("Cyberpsychosis audio loaded (1% activation event).");
+		}
+		if ((Object)(object)_startClip == (Object)null)
+		{
+			Logger.LogInfo("Optional sandevistan_start.wav not found; using synthesized activation audio.");
+			_startClip = SynthStartClip();
+		}
+		if ((Object)(object)_activeClip == (Object)null)
+		{
+			Logger.LogInfo("Optional sandevistan_active.wav not found; using synthesized active ambience.");
+			_activeClip = SynthActiveClip();
+		}
+		if ((Object)(object)_endClip == (Object)null)
+		{
+			Logger.LogInfo("Optional sandevistan_end.wav not found; using synthesized deactivation audio.");
+			_endClip = SynthEndClip();
+		}
+	}
+
+	private AudioClip LoadOptionalWav(string path, string clipName)
+	{
+		if (!File.Exists(path))
+		{
+			return null;
+		}
+		AudioClip clip = LoadWav(path, clipName);
+		if (clip == null)
+		{
+			Logger.LogWarning("Could not decode optional WAV: " + path + ". Using synthesized fallback.");
+		}
+		return clip;
+	}
+
+	private void DestroyAudioClips()
+	{
+		if (_startClip != null)
+		{
+			UnityEngine.Object.Destroy(_startClip);
+			_startClip = null;
+		}
+		if (_activeClip != null)
+		{
+			UnityEngine.Object.Destroy(_activeClip);
+			_activeClip = null;
+		}
+		if (_endClip != null)
+		{
+			UnityEngine.Object.Destroy(_endClip);
+			_endClip = null;
+		}
+		if (_cyberpsychosisClip != null)
+		{
+			UnityEngine.Object.Destroy(_cyberpsychosisClip);
+			_cyberpsychosisClip = null;
+		}
+	}
+
+	private void PlaySfx(AudioClip clip)
+	{
+		if ((Object)(object)_audio != (Object)null && (Object)(object)clip != (Object)null)
+		{
+			_audio.PlayOneShot(clip, _sfxVolume.Value);
+		}
+	}
+
+	private AudioClip LoadWav(string path, string clipName)
+	{
+		try
+		{
+			if (!File.Exists(path))
+			{
+				return null;
+			}
+			byte[] array = File.ReadAllBytes(path);
+			if (array.Length < 44 || array[0] != 82)
+			{
+				return null;
+			}
+			int num = 0;
+			int num2 = 0;
+			int num3 = 0;
+			int num4 = -1;
+			int num5 = 0;
+			int num6 = 12;
+			while (num6 + 8 <= array.Length)
+			{
+				string text = Encoding.ASCII.GetString(array, num6, 4);
+				int num7 = BitConverter.ToInt32(array, num6 + 4);
+				int num8 = num6 + 8;
+				if (text == "fmt ")
+				{
+					num = BitConverter.ToUInt16(array, num8 + 2);
+					num2 = BitConverter.ToInt32(array, num8 + 4);
+					num3 = BitConverter.ToUInt16(array, num8 + 14);
+				}
+				else if (text == "data")
+				{
+					num4 = num8;
+					num5 = Mathf.Min(num7, array.Length - num8);
+					break;
+				}
+				num6 = num8 + num7 + (num7 & 1);
+			}
+			if (num3 != 16 || num4 < 0)
+			{
+				return null;
+			}
+			int num9 = num5 / 2;
+			float[] array2 = new float[num9];
+			for (int i = 0; i < num9; i++)
+			{
+				array2[i] = (float)BitConverter.ToInt16(array, num4 + i * 2) / 32768f;
+			}
+			AudioClip val = AudioClip.Create(clipName, num9 / num, num, num2, false);
+			val.SetData(array2, 0);
+			return val;
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static AudioClip SynthStartClip()
+	{
+		int num = 52920;
+		float[] array = new float[num];
+		for (int i = 0; i < num; i++)
+		{
+			array[i] = Mathf.Sin((float)i * 0.1f) * 0.1f * Mathf.Exp((float)(-i) / (float)num);
+		}
+		AudioClip val = AudioClip.Create("SandevistanStart", num, 1, 44100, false);
+		val.SetData(array, 0);
+		return val;
+	}
+
+	private static AudioClip SynthEndClip()
+	{
+		int num = 35280;
+		float[] array = new float[num];
+		for (int i = 0; i < num; i++)
+		{
+			array[i] = Mathf.Cos((float)i * 0.1f) * 0.1f * Mathf.Exp((float)(-i) / (float)num);
+		}
+		AudioClip val = AudioClip.Create("SandevistanEnd", num, 1, 44100, false);
+		val.SetData(array, 0);
+		return val;
+	}
+
+	private static AudioClip SynthActiveClip()
+	{
+		int sampleCount = 44100;
+		float[] samples = new float[sampleCount];
+		for (int i = 0; i < sampleCount; i++)
+		{
+			float t = i / 44100f;
+			float pulse = Mathf.Sin(t * Mathf.PI * 2f * 46f) * 0.018f;
+			float overtone = Mathf.Sin(t * Mathf.PI * 2f * 92f) * 0.008f;
+			samples[i] = Mathf.Clamp(pulse + overtone, -0.12f, 0.12f);
+		}
+		AudioClip clip = AudioClip.Create("SandevistanActive", sampleCount, 1, 44100, false);
+		clip.SetData(samples, 0);
+		clip.name = "SandevistanActive";
+		return clip;
+	}
+
+	static SandevistanPlugin()
+	{
+		//IL_001e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0023: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0044: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0049: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0064: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0069: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0089: Unknown result type (might be due to invalid IL or missing references)
+	}
+}

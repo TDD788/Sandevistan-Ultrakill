@@ -1,0 +1,1023 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
+using UnityEngine;
+
+namespace UltrakillSandevistan;
+
+internal static class Patches
+{
+    internal static int RewrittenTimeCalls;
+    internal static int RewrittenForceCalls;
+    internal static int PreservedHookArmAntiHpReads;
+
+    public static void BeforeTimestopperStopTime()
+    {
+        SandevistanPlugin.DeactivateBeforeExternalTimestopper();
+    }
+
+    public static bool AllowSourceBhopUpdate()
+    {
+        // Bhop's Update only handles its F1 toggle in version 0.0.2. Do not let
+        // that toggle re-enable its velocity hooks during Sandevistan.
+        return !SandevistanPlugin.IsActive;
+    }
+
+    public static void OverrideTimestopperDeltaTime(ref float __result)
+    {
+        if (SandevistanPlugin.IsActive)
+        {
+            __result = SandevistanPlugin.PlayerDeltaTime;
+        }
+    }
+
+    public static void OverrideTimestopperFixedDeltaTime(ref float __result)
+    {
+        if (SandevistanPlugin.IsActive)
+        {
+            __result = SandevistanPlugin.PlayerFixedDeltaTime;
+        }
+    }
+
+    public static void OverrideTimestopperTimeScale(ref float __result)
+    {
+        if (SandevistanPlugin.IsActive)
+        {
+            __result = SandevistanPlugin.PlayerTimeScale;
+        }
+    }
+
+    public static void EnterPlayerVelocityScope(object __instance, out bool __state)
+    {
+        __state = SandevistanPlayerVelocityScaler.EnterPlayerCode(__instance);
+    }
+
+    public static Exception ExitPlayerVelocityScope(
+        Exception __exception,
+        bool __state,
+        MethodBase __originalMethod)
+    {
+        SandevistanPlayerVelocityScaler.ExitPlayerCode(__state, __originalMethod);
+        return __exception;
+    }
+
+    public static IEnumerable<CodeInstruction> ReplacePlayerRigidbodyCalls(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo addForce = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3), typeof(ForceMode) });
+        MethodInfo addForceAtPosition = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForceAtPosition), new[] { typeof(Vector3), typeof(Vector3), typeof(ForceMode) });
+        MethodInfo addRelativeForce = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddRelativeForce), new[] { typeof(Vector3), typeof(ForceMode) });
+        MethodInfo addTorque = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddTorque), new[] { typeof(Vector3), typeof(ForceMode) });
+        MethodInfo addRelativeTorque = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddRelativeTorque), new[] { typeof(Vector3), typeof(ForceMode) });
+
+        // Unity defaults every AddForce overload to ForceMode.Force. NewMovement.Jump
+        // and Move use those short overloads, so without rewriting them the impulse
+        // is integrated on the slowed world clock and the player reads it multiplied
+        // by the time factor: the effective force loses a factor of timeScale^2.
+        // At EnemyWorldRatio=0.01 that is ~0.0001x, which made the jump invisible.
+        MethodInfo addForceDefault = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3) });
+        MethodInfo addForceAtPositionDefault = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForceAtPosition), new[] { typeof(Vector3), typeof(Vector3) });
+        MethodInfo addRelativeForceDefault = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddRelativeForce), new[] { typeof(Vector3) });
+        MethodInfo addTorqueDefault = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddTorque), new[] { typeof(Vector3) });
+        MethodInfo addRelativeTorqueDefault = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddRelativeTorque), new[] { typeof(Vector3) });
+
+        // Explicit parameter lists: these wrappers now have two arities, and
+        // AccessTools.Method(type, name) without types throws on overloads.
+        MethodInfo applyAddForce = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddForce), new[] { typeof(Rigidbody), typeof(Vector3), typeof(ForceMode) });
+        MethodInfo applyAddForceAtPosition = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddForceAtPosition), new[] { typeof(Rigidbody), typeof(Vector3), typeof(Vector3), typeof(ForceMode) });
+        MethodInfo applyAddRelativeForce = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddRelativeForce), new[] { typeof(Rigidbody), typeof(Vector3), typeof(ForceMode) });
+        MethodInfo applyAddTorque = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddTorque), new[] { typeof(Rigidbody), typeof(Vector3), typeof(ForceMode) });
+        MethodInfo applyAddRelativeTorque = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddRelativeTorque), new[] { typeof(Rigidbody), typeof(Vector3), typeof(ForceMode) });
+
+        MethodInfo applyAddForceDefault = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddForce), new[] { typeof(Rigidbody), typeof(Vector3) });
+        MethodInfo applyAddForceAtPositionDefault = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddForceAtPosition), new[] { typeof(Rigidbody), typeof(Vector3), typeof(Vector3) });
+        MethodInfo applyAddRelativeForceDefault = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddRelativeForce), new[] { typeof(Rigidbody), typeof(Vector3) });
+        MethodInfo applyAddTorqueDefault = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddTorque), new[] { typeof(Rigidbody), typeof(Vector3) });
+        MethodInfo applyAddRelativeTorqueDefault = AccessTools.Method(typeof(SandevistanPlayerVelocityScaler), nameof(SandevistanPlayerVelocityScaler.ApplyAddRelativeTorque), new[] { typeof(Rigidbody), typeof(Vector3) });
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)
+            {
+                if (Equals(instruction.operand, addForce) && applyAddForce != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddForce;
+                    RewrittenForceCalls++;
+                }
+                else if (Equals(instruction.operand, addForceAtPosition) && applyAddForceAtPosition != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddForceAtPosition;
+                }
+                else if (Equals(instruction.operand, addRelativeForce) && applyAddRelativeForce != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddRelativeForce;
+                }
+                else if (Equals(instruction.operand, addTorque) && applyAddTorque != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddTorque;
+                }
+                else if (Equals(instruction.operand, addRelativeTorque) && applyAddRelativeTorque != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddRelativeTorque;
+                }
+                else if (Equals(instruction.operand, addForceDefault) && applyAddForceDefault != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddForceDefault;
+                    RewrittenForceCalls++;
+                }
+                else if (Equals(instruction.operand, addForceAtPositionDefault) && applyAddForceAtPositionDefault != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddForceAtPositionDefault;
+                }
+                else if (Equals(instruction.operand, addRelativeForceDefault) && applyAddRelativeForceDefault != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddRelativeForceDefault;
+                }
+                else if (Equals(instruction.operand, addTorqueDefault) && applyAddTorqueDefault != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddTorqueDefault;
+                }
+                else if (Equals(instruction.operand, addRelativeTorqueDefault) && applyAddRelativeTorqueDefault != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = applyAddRelativeTorqueDefault;
+                }
+            }
+
+            yield return instruction;
+        }
+    }
+
+    public static IEnumerable<CodeInstruction> ReplacePlayerTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        return ReplacePlayerTimeReadsCore(instructions, armamentClock: false);
+    }
+
+    private static IEnumerable<CodeInstruction> ReplacePlayerTimeReadsCore(
+        IEnumerable<CodeInstruction> instructions, bool armamentClock)
+    {
+        MethodInfo deltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime));
+        MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime));
+        MethodInfo timeScaleGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.timeScale));
+        MethodInfo externalDeltaTimeGetter = FindExternalTimeGetter("playerDeltaTime");
+        MethodInfo externalFixedDeltaTimeGetter = FindExternalTimeGetter("playerFixedDeltaTime");
+        MethodInfo externalTimeScaleGetter = FindExternalTimeGetter("playerTimeScale");
+        MethodInfo playerDeltaTimeGetter = AccessTools.PropertyGetter(
+            typeof(SandevistanPlugin), armamentClock
+                ? nameof(SandevistanPlugin.PlayerWeaponDeltaTime)
+                : nameof(SandevistanPlugin.PlayerDeltaTime));
+        MethodInfo playerFixedDeltaTimeGetter = AccessTools.PropertyGetter(
+            typeof(SandevistanPlugin), armamentClock
+                ? nameof(SandevistanPlugin.PlayerWeaponFixedDeltaTime)
+                : nameof(SandevistanPlugin.PlayerFixedDeltaTime));
+        MethodInfo playerTimeScaleGetter = AccessTools.PropertyGetter(
+            typeof(SandevistanPlugin), armamentClock
+                ? nameof(SandevistanPlugin.PlayerWeaponTimeScale)
+                : nameof(SandevistanPlugin.PlayerTimeScale));
+        ConstructorInfo waitForSecondsConstructor = AccessTools.Constructor(
+            typeof(WaitForSeconds), new[] { typeof(float) });
+        ConstructorInfo playerWaitForSecondsConstructor = AccessTools.Constructor(
+            armamentClock ? typeof(PlayerWeaponWaitForSeconds) : typeof(PlayerWaitForSeconds),
+            new[] { typeof(float) });
+
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)
+            {
+                if ((Equals(instruction.operand, deltaTimeGetter) ||
+                    Equals(instruction.operand, externalDeltaTimeGetter)) && playerDeltaTimeGetter != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerDeltaTimeGetter;
+                    RewrittenTimeCalls++;
+                }
+                else if ((Equals(instruction.operand, fixedDeltaTimeGetter) ||
+                    Equals(instruction.operand, externalFixedDeltaTimeGetter)) && playerFixedDeltaTimeGetter != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerFixedDeltaTimeGetter;
+                    RewrittenTimeCalls++;
+                }
+                else if ((Equals(instruction.operand, timeScaleGetter) ||
+                    Equals(instruction.operand, externalTimeScaleGetter)) && playerTimeScaleGetter != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerTimeScaleGetter;
+                    RewrittenTimeCalls++;
+                }
+
+            }
+            else if (instruction.opcode == OpCodes.Newobj &&
+                Equals(instruction.operand, waitForSecondsConstructor) &&
+                playerWaitForSecondsConstructor != null)
+            {
+                instruction.operand = playerWaitForSecondsConstructor;
+                RewrittenTimeCalls++;
+            }
+
+            yield return instruction;
+        }
+    }
+
+    public static float PlatformerDeltaTime =>
+        SandevistanPlayerVelocityScaler.HasPlayerCodeScope ? SandevistanPlugin.PlayerDeltaTime : Time.deltaTime;
+    public static float PlatformerFixedDeltaTime =>
+        SandevistanPlayerVelocityScaler.HasPlayerCodeScope ? SandevistanPlugin.PlayerFixedDeltaTime : Time.fixedDeltaTime;
+    public static float PlatformerTimeScale =>
+        SandevistanPlayerVelocityScaler.HasPlayerCodeScope ? SandevistanPlugin.PlayerTimeScale : Time.timeScale;
+    public static float PlatformerAbsoluteTime =>
+        SandevistanPlayerVelocityScaler.HasPlayerCodeScope ? PlayerAbsoluteTime : Time.time;
+    public static float PlatformerAbsoluteFixedTime =>
+        SandevistanPlayerVelocityScaler.HasPlayerCodeScope ? PlayerAbsoluteFixedTime : Time.fixedTime;
+
+    public static float PlatformerTimeSinceElapsed(TimeSince timeSince)
+    {
+        return SandevistanPlayerVelocityScaler.HasPlayerCodeScope
+            ? PlayerTimeSinceElapsed(timeSince)
+            : (float)timeSince;
+    }
+
+    public static TimeSince PlatformerTimeSinceFromSeconds(float seconds)
+    {
+        return SandevistanPlayerVelocityScaler.HasPlayerCodeScope
+            ? PlayerTimeSinceFromSeconds(seconds)
+            : (TimeSince)seconds;
+    }
+
+    public static IEnumerable<CodeInstruction> ReplacePlatformerTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo deltaTime = AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime));
+        MethodInfo fixedDeltaTime = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime));
+        MethodInfo timeScale = AccessTools.PropertyGetter(typeof(Time), nameof(Time.timeScale));
+        MethodInfo absoluteTime = AccessTools.PropertyGetter(typeof(Time), nameof(Time.time));
+        MethodInfo absoluteFixedTime = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedTime));
+        MethodInfo platformerDelta = AccessTools.PropertyGetter(typeof(Patches), nameof(PlatformerDeltaTime));
+        MethodInfo platformerFixedDelta = AccessTools.PropertyGetter(typeof(Patches), nameof(PlatformerFixedDeltaTime));
+        MethodInfo platformerScale = AccessTools.PropertyGetter(typeof(Patches), nameof(PlatformerTimeScale));
+        MethodInfo platformerTime = AccessTools.PropertyGetter(typeof(Patches), nameof(PlatformerAbsoluteTime));
+        MethodInfo platformerFixedTime = AccessTools.PropertyGetter(typeof(Patches), nameof(PlatformerAbsoluteFixedTime));
+        MethodInfo timeSinceElapsed = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(TimeSince) });
+        MethodInfo timeSinceFromSeconds = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(float) });
+        MethodInfo platformerElapsed = AccessTools.Method(typeof(Patches), nameof(PlatformerTimeSinceElapsed));
+        MethodInfo platformerFromSeconds = AccessTools.Method(typeof(Patches), nameof(PlatformerTimeSinceFromSeconds));
+        MethodInfo invoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) });
+        MethodInfo playerInvoke = AccessTools.Method(typeof(Patches), nameof(InvokePlayer));
+        ConstructorInfo waitForSeconds = AccessTools.Constructor(typeof(WaitForSeconds), new[] { typeof(float) });
+        ConstructorInfo playerWait = AccessTools.Constructor(typeof(PlayerWaitForSeconds), new[] { typeof(float) });
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)
+            {
+                if (Equals(instruction.operand, deltaTime))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerDelta;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, fixedDeltaTime))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerFixedDelta;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, timeScale))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerScale;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, absoluteTime))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerTime;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, absoluteFixedTime))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerFixedTime;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, timeSinceElapsed))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerElapsed;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, timeSinceFromSeconds))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = platformerFromSeconds;
+                    RewrittenTimeCalls++;
+                }
+                else if (Equals(instruction.operand, invoke))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerInvoke;
+                }
+            }
+            else if (instruction.opcode == OpCodes.Newobj && Equals(instruction.operand, waitForSeconds))
+            {
+                instruction.operand = playerWait;
+                RewrittenTimeCalls++;
+            }
+            yield return instruction;
+        }
+    }
+
+    // MonoBehaviour.Invoke always runs on Unity's scaled clock, so weapon
+    // charge-ups, hammer impacts and cooldown callbacks took ~100x longer while
+    // Sandevistan was active. Route them through a player-clock wait instead.
+    public static void InvokePlayer(MonoBehaviour behaviour, string methodName, float time)
+    {
+        InvokePlayerCore(behaviour, methodName, time, armamentClock: false);
+    }
+
+    public static void InvokePlayerArmament(MonoBehaviour behaviour, string methodName, float time)
+    {
+        InvokePlayerCore(behaviour, methodName, time, armamentClock: true);
+    }
+
+    private static void InvokePlayerCore(
+        MonoBehaviour behaviour, string methodName, float time, bool armamentClock)
+    {
+        if (behaviour == null)
+        {
+            return;
+        }
+        if (!SandevistanPlugin.IsActive)
+        {
+            behaviour.Invoke(methodName, time);
+            return;
+        }
+        // Run the wait on the plugin: StartCoroutine on a disabled weapon would
+        // throw, while Unity's own Invoke still fires its callback.
+        MonoBehaviour runner = SandevistanPlugin.CoroutineRunner != null
+            ? SandevistanPlugin.CoroutineRunner
+            : behaviour;
+        runner.StartCoroutine(InvokePlayerRoutine(behaviour, methodName, time, armamentClock));
+    }
+
+    private static IEnumerator InvokePlayerRoutine(
+        MonoBehaviour behaviour, string methodName, float time, bool armamentClock)
+    {
+        if (armamentClock)
+        {
+            yield return new PlayerWeaponWaitForSeconds(time);
+        }
+        else
+        {
+            yield return new PlayerWaitForSeconds(time);
+        }
+        if (behaviour == null)
+        {
+            yield break;
+        }
+        // Invoke(string) always selects the parameterless overload. ShootSaw()
+        // and ShootSaw(bool) made an unqualified reflection lookup ambiguous.
+        MethodInfo method = AccessTools.Method(behaviour.GetType(), methodName, Type.EmptyTypes);
+        if (method != null)
+        {
+            method.Invoke(behaviour, null);
+        }
+    }
+
+    public static float PlayerAbsoluteTime => SandevistanPlugin.PlayerTime;
+    public static float PlayerAbsoluteFixedTime => SandevistanPlugin.PlayerFixedTime;
+    public static float PlayerWeaponAbsoluteTime => SandevistanPlugin.PlayerWeaponTime;
+    public static float PlayerWeaponAbsoluteFixedTime => SandevistanPlugin.PlayerWeaponFixedTime;
+
+    public static float PlayerTimeSinceElapsed(TimeSince timeSince)
+    {
+        return SandevistanPlugin.IsActive
+            ? SandevistanPlugin.PlayerTime - timeSince.time
+            : (float)timeSince;
+    }
+
+    public static TimeSince PlayerTimeSinceFromSeconds(float seconds)
+    {
+        if (!SandevistanPlugin.IsActive)
+        {
+            return (TimeSince)seconds;
+        }
+        return new TimeSince { time = SandevistanPlugin.PlayerTime - seconds };
+    }
+
+    public static float PlayerWeaponTimeSinceElapsed(TimeSince timeSince)
+    {
+        return SandevistanPlugin.IsActive
+            ? SandevistanPlugin.PlayerWeaponTime - timeSince.time
+            : (float)timeSince;
+    }
+
+    public static TimeSince PlayerWeaponTimeSinceFromSeconds(float seconds)
+    {
+        if (!SandevistanPlugin.IsActive)
+        {
+            return (TimeSince)seconds;
+        }
+        return new TimeSince { time = SandevistanPlugin.PlayerWeaponTime - seconds };
+    }
+
+    public static IEnumerable<CodeInstruction> ReplacePlayerWeaponTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        return ReplacePlayerWeaponTimeReadsCore(instructions, armamentClock: false);
+    }
+
+    public static IEnumerable<CodeInstruction> ReplacePlayerArmamentTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        return ReplacePlayerWeaponTimeReadsCore(instructions, armamentClock: true);
+    }
+
+    private static IEnumerable<CodeInstruction> ReplacePlayerWeaponTimeReadsCore(
+        IEnumerable<CodeInstruction> instructions, bool armamentClock)
+    {
+        MethodInfo invoke = AccessTools.Method(
+            typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) });
+        MethodInfo playerInvoke = AccessTools.Method(typeof(Patches), armamentClock
+            ? nameof(Patches.InvokePlayerArmament)
+            : nameof(Patches.InvokePlayer));
+        MethodInfo timeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.time));
+        MethodInfo fixedTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedTime));
+        MethodInfo playerTimeGetter = AccessTools.PropertyGetter(typeof(Patches), armamentClock
+            ? nameof(Patches.PlayerWeaponAbsoluteTime)
+            : nameof(Patches.PlayerAbsoluteTime));
+        MethodInfo playerFixedTimeGetter = AccessTools.PropertyGetter(typeof(Patches), armamentClock
+            ? nameof(Patches.PlayerWeaponAbsoluteFixedTime)
+            : nameof(Patches.PlayerAbsoluteFixedTime));
+        MethodInfo timeSinceElapsed = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(TimeSince) });
+        MethodInfo timeSinceFromSeconds = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(float) });
+        MethodInfo playerTimeSinceElapsed = AccessTools.Method(typeof(Patches), armamentClock
+            ? nameof(Patches.PlayerWeaponTimeSinceElapsed)
+            : nameof(Patches.PlayerTimeSinceElapsed));
+        MethodInfo playerTimeSinceFromSeconds = AccessTools.Method(typeof(Patches), armamentClock
+            ? nameof(Patches.PlayerWeaponTimeSinceFromSeconds)
+            : nameof(Patches.PlayerTimeSinceFromSeconds));
+
+        foreach (CodeInstruction instruction in ReplacePlayerTimeReadsCore(instructions, armamentClock))
+        {
+            if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                Equals(instruction.operand, invoke) && playerInvoke != null)
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = playerInvoke;
+            }
+            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, timeGetter))
+            {
+                instruction.operand = playerTimeGetter;
+            }
+            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, fixedTimeGetter))
+            {
+                instruction.operand = playerFixedTimeGetter;
+            }
+            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, timeSinceElapsed))
+            {
+                instruction.operand = playerTimeSinceElapsed;
+                RewrittenTimeCalls++;
+            }
+            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, timeSinceFromSeconds))
+            {
+                instruction.operand = playerTimeSinceFromSeconds;
+                RewrittenTimeCalls++;
+            }
+            yield return instruction;
+        }
+    }
+
+    public static IEnumerable<CodeInstruction> ReplaceHookArmFixedUpdateTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        List<CodeInstruction> original = new List<CodeInstruction>(instructions);
+        List<CodeInstruction> rewritten = new List<CodeInstruction>(
+            ReplacePlayerArmamentTimeReads(original));
+        MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(
+            typeof(Time), nameof(Time.fixedDeltaTime));
+
+        for (int i = 0; i < original.Count; i++)
+        {
+            if (!CallsHookArmFixedDelta(original[i], fixedDeltaTimeGetter) ||
+                !HookArmDeltaFeedsAntiHp(original, i))
+            {
+                continue;
+            }
+
+            // Restore only the reads feeding NewMovement.ForceAddAntiHP. The
+            // other three fixedDeltaTime reads control hook/player movement.
+            rewritten[i].opcode = original[i].opcode;
+            rewritten[i].operand = original[i].operand;
+            PreservedHookArmAntiHpReads++;
+        }
+        return rewritten;
+    }
+
+    private static bool CallsHookArmFixedDelta(CodeInstruction instruction, MethodInfo fixedDeltaTimeGetter)
+    {
+        return (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+            Equals(instruction.operand, fixedDeltaTimeGetter);
+    }
+
+    private static bool HookArmDeltaFeedsAntiHp(List<CodeInstruction> instructions, int deltaIndex)
+    {
+        // In the shipped assembly the two anti-HP reads and ForceAddAntiHP are
+        // within a small basic-block window. This follows that semantic link
+        // instead of relying on IL offsets, which external transpilers can move.
+        int end = Math.Min(instructions.Count, deltaIndex + 49);
+        for (int i = deltaIndex + 1; i < end; i++)
+        {
+            CodeInstruction instruction = instructions[i];
+            if (instruction.opcode != OpCodes.Call && instruction.opcode != OpCodes.Callvirt)
+            {
+                continue;
+            }
+            if (instruction.operand is MethodBase called &&
+                called.DeclaringType == typeof(NewMovement) &&
+                called.Name == "ForceAddAntiHP")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void RecaptureEnemyBaseMotion(Enemy __instance)
+    {
+        if (__instance == null)
+        {
+            return;
+        }
+        SandevistanEnemyBoost boost = __instance.GetComponent<SandevistanEnemyBoost>();
+        if (boost != null)
+        {
+            boost.RecaptureBaseMotion();
+        }
+    }
+
+    public static void DesignateEnemyOnSpawn(EnemyIdentifier __instance)
+    {
+        if (__instance == null)
+        {
+            return;
+        }
+        SandevistanEnemyBoost.DesignateEnemyOnSpawn(__instance.GetComponentInParent<Enemy>());
+    }
+
+    // A ridden rocket has to travel on the player's clock; any other grenade or
+    // rocket stays on the slowed world clock.
+    public static void ReassertSandevistanTime()
+    {
+        SandevistanPlugin.ReassertWorldTimeFromExternalWrite();
+    }
+
+    public static float RocketDeltaTime(Grenade grenade)
+    {
+        return SandevistanPlugin.IsActive && grenade != null && grenade.playerRiding
+            ? SandevistanPlugin.PlayerDeltaTime
+            : Time.deltaTime;
+    }
+
+    public static float RocketFixedDeltaTime(Grenade grenade)
+    {
+        return SandevistanPlugin.IsActive && grenade != null && grenade.playerRiding
+            ? SandevistanPlugin.PlayerFixedDeltaTime
+            : Time.fixedDeltaTime;
+    }
+
+    public static void RiddenRocketSpeedPrefix(Grenade __instance, out float __state)
+    {
+        __state = __instance.rocketSpeed;
+        if (SandevistanPlugin.IsActive && __instance.playerRiding)
+        {
+            // Grenade.FixedUpdate rewrites rb.velocity from rocketSpeed every step,
+            // so scaling this value scales the rocket without compounding.
+            __instance.rocketSpeed *= SandevistanPlugin.PlayerToWorldSpeedFactor;
+        }
+    }
+
+    public static void RiddenRocketSpeedPostfix(Grenade __instance, float __state)
+    {
+        __instance.rocketSpeed = __state;
+    }
+
+    public static IEnumerable<CodeInstruction> ReplaceRiddenRocketTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo deltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime));
+        MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime));
+        MethodInfo rocketDelta = AccessTools.Method(typeof(Patches), nameof(Patches.RocketDeltaTime));
+        MethodInfo rocketFixedDelta = AccessTools.Method(typeof(Patches), nameof(Patches.RocketFixedDeltaTime));
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, deltaTimeGetter))
+            {
+                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                instruction.operand = rocketDelta;
+            }
+            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, fixedDeltaTimeGetter))
+            {
+                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                instruction.operand = rocketFixedDelta;
+            }
+            yield return instruction;
+        }
+    }
+
+    // ---- Enemy Sandevistan scope ------------------------------------------
+    // A boosted enemy runs on the player's clock. The scope prefix resolves the
+    // factor once per method; the transpiled reads below use it.
+    internal sealed class EnemyScopeState
+    {
+        internal SandevistanEnemyBoost Boost;
+        internal float Factor;
+        internal float Rate;
+    }
+
+    public static void EnterEnemyScope(object __instance, out EnemyScopeState __state)
+    {
+        __state = new EnemyScopeState
+        {
+            Boost = SandevistanEnemyBoost.CurrentBoost,
+            Factor = SandevistanEnemyBoost.CurrentFactor,
+            Rate = SandevistanEnemyBoost.CurrentRate
+        };
+        SandevistanEnemyBoost boost = SandevistanEnemyBoost.BoostForExecutionInstance(__instance);
+        SandevistanEnemyBoost.CurrentBoost = boost;
+        SandevistanEnemyBoost.CurrentFactor = boost != null ? boost.Factor : 0f;
+        SandevistanEnemyBoost.CurrentRate = boost != null ? boost.Rate : 0f;
+    }
+
+    public static void ExitEnemyScope(EnemyScopeState __state)
+    {
+        SandevistanEnemyBoost.CurrentBoost = __state.Boost;
+        SandevistanEnemyBoost.CurrentFactor = __state.Factor;
+        SandevistanEnemyBoost.CurrentRate = __state.Rate;
+    }
+
+    public static float EnemyDeltaTime => SandevistanEnemyBoost.CurrentFactor > 0f
+        ? Time.unscaledDeltaTime * SandevistanEnemyBoost.CurrentRate
+        : Time.deltaTime;
+
+    public static float EnemyFixedDeltaTime => SandevistanEnemyBoost.CurrentFactor > 0f
+        ? Time.fixedUnscaledDeltaTime * SandevistanEnemyBoost.CurrentRate
+        : Time.fixedDeltaTime;
+
+    public static float EnemyAbsoluteTime => SandevistanEnemyBoost.CurrentBoost != null
+        ? SandevistanEnemyBoost.CurrentBoost.Now
+        : Time.time;
+
+    public static float EnemyAbsoluteFixedTime => SandevistanEnemyBoost.CurrentBoost != null
+        ? SandevistanEnemyBoost.CurrentBoost.Now
+        : Time.fixedTime;
+
+    public static float EnemyTimeSinceElapsed(TimeSince timeSince)
+    {
+        return SandevistanEnemyBoost.CurrentBoost != null
+            ? SandevistanEnemyBoost.CurrentBoost.Elapsed(timeSince)
+            : (float)timeSince;
+    }
+
+    public static TimeSince EnemyTimeSinceFromSeconds(float seconds)
+    {
+        return SandevistanEnemyBoost.CurrentBoost != null
+            ? SandevistanEnemyBoost.CurrentBoost.FromSeconds(seconds)
+            : (TimeSince)seconds;
+    }
+
+    private sealed class PendingEnemyInvoke
+    {
+        internal MonoBehaviour Behaviour;
+        internal MonoBehaviour Runner;
+        internal Coroutine Routine;
+        internal string MethodName;
+        internal float Time;
+        internal SandevistanEnemyBoost Boost;
+    }
+
+    private static readonly List<PendingEnemyInvoke> PendingEnemyInvokes =
+        new List<PendingEnemyInvoke>();
+
+    public static void InvokeEnemy(MonoBehaviour behaviour, string methodName, float time)
+    {
+        if (behaviour == null)
+        {
+            return;
+        }
+        SandevistanEnemyBoost boost = SandevistanEnemyBoost.CurrentBoost;
+        if (boost == null || !SandevistanPlugin.IsActive)
+        {
+            behaviour.Invoke(methodName, time);
+            return;
+        }
+        PendingEnemyInvoke pending = new PendingEnemyInvoke
+        {
+            Behaviour = behaviour,
+            Runner = SandevistanPlugin.CoroutineRunner != null
+                ? SandevistanPlugin.CoroutineRunner
+                : behaviour,
+            MethodName = methodName,
+            Time = time,
+            Boost = boost
+        };
+        // Register before Unity starts the iterator so even a zero-delay callback
+        // cannot complete first and leave a stale entry behind.
+        PendingEnemyInvokes.Add(pending);
+        try
+        {
+            pending.Routine = pending.Runner.StartCoroutine(InvokeEnemyRoutine(pending));
+        }
+        catch (Exception)
+        {
+            PendingEnemyInvokes.Remove(pending);
+            throw;
+        }
+    }
+
+    private static IEnumerator InvokeEnemyRoutine(PendingEnemyInvoke pending)
+    {
+        yield return new EnemyWaitForSeconds(pending.Time, pending.Boost);
+        PendingEnemyInvokes.Remove(pending);
+        if (pending.Behaviour == null)
+        {
+            yield break;
+        }
+        MethodInfo method = AccessTools.Method(
+            pending.Behaviour.GetType(), pending.MethodName, Type.EmptyTypes);
+        if (method != null)
+        {
+            method.Invoke(pending.Behaviour, null);
+        }
+    }
+
+    public static void CancelEnemyInvoke(MonoBehaviour behaviour, string methodName)
+    {
+        if (behaviour == null)
+        {
+            return;
+        }
+        behaviour.CancelInvoke(methodName);
+        for (int i = PendingEnemyInvokes.Count - 1; i >= 0; i--)
+        {
+            PendingEnemyInvoke pending = PendingEnemyInvokes[i];
+            if (pending.Behaviour != behaviour || pending.MethodName != methodName)
+            {
+                continue;
+            }
+            if (pending.Runner != null && pending.Routine != null)
+            {
+                pending.Runner.StopCoroutine(pending.Routine);
+            }
+            PendingEnemyInvokes.RemoveAt(i);
+        }
+    }
+
+    public static void CancelAllEnemyInvokes(MonoBehaviour behaviour)
+    {
+        if (behaviour == null)
+        {
+            return;
+        }
+        behaviour.CancelInvoke();
+        for (int i = PendingEnemyInvokes.Count - 1; i >= 0; i--)
+        {
+            PendingEnemyInvoke pending = PendingEnemyInvokes[i];
+            if (pending.Behaviour != behaviour)
+            {
+                continue;
+            }
+            if (pending.Runner != null && pending.Routine != null)
+            {
+                pending.Runner.StopCoroutine(pending.Routine);
+            }
+            PendingEnemyInvokes.RemoveAt(i);
+        }
+    }
+
+    public static void BoostedSetVelocity(Rigidbody body, Vector3 value)
+    {
+        float factor = SandevistanEnemyBoost.CurrentFactor;
+        body.velocity = factor > 0f ? value * factor : value;
+    }
+
+    public static Vector3 BoostedGetVelocity(Rigidbody body)
+    {
+        float factor = SandevistanEnemyBoost.CurrentFactor;
+        Vector3 velocity = body.velocity;
+        return factor > 0f ? velocity / factor : velocity;
+    }
+
+    public static float BoostedGetAnimatorSpeed(Animator animator)
+    {
+        float factor = SandevistanEnemyBoost.CurrentFactor;
+        float speed = animator.speed;
+        // ZombieMelee/Guttertank/ZombieProjectiles feed Animator.speed into a
+        // Rigidbody assignment. Return the logical base speed so the Rigidbody
+        // setter applies the temporal factor exactly once.
+        return factor > 0f ? speed / factor : speed;
+    }
+
+    public static void BoostedAddForce(Rigidbody body, Vector3 force, ForceMode mode)
+    {
+        float factor = SandevistanEnemyBoost.CurrentFactor;
+        if (factor > 0f)
+        {
+            force = mode == ForceMode.Impulse || mode == ForceMode.VelocityChange
+                ? force * factor
+                : force * factor * factor;
+        }
+        body.AddForce(force, mode);
+    }
+
+    public static void BoostedAddForce(Rigidbody body, Vector3 force)
+    {
+        BoostedAddForce(body, force, ForceMode.Force);
+    }
+
+    public static IEnumerable<CodeInstruction> ReplaceBoostedEnemyTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo deltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime));
+        MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime));
+        MethodInfo timeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.time));
+        MethodInfo fixedTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedTime));
+        MethodInfo enemyDelta = AccessTools.PropertyGetter(typeof(Patches), nameof(Patches.EnemyDeltaTime));
+        MethodInfo enemyFixedDelta = AccessTools.PropertyGetter(typeof(Patches), nameof(Patches.EnemyFixedDeltaTime));
+        MethodInfo enemyTime = AccessTools.PropertyGetter(typeof(Patches), nameof(Patches.EnemyAbsoluteTime));
+        MethodInfo enemyFixedTime = AccessTools.PropertyGetter(typeof(Patches), nameof(Patches.EnemyAbsoluteFixedTime));
+        MethodInfo setVelocity = AccessTools.PropertySetter(typeof(Rigidbody), nameof(Rigidbody.velocity));
+        MethodInfo getVelocity = AccessTools.PropertyGetter(typeof(Rigidbody), nameof(Rigidbody.velocity));
+        MethodInfo boostedSet = AccessTools.Method(typeof(Patches), nameof(Patches.BoostedSetVelocity));
+        MethodInfo boostedGet = AccessTools.Method(typeof(Patches), nameof(Patches.BoostedGetVelocity));
+        MethodInfo addForce = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3), typeof(ForceMode) });
+        MethodInfo addForceDefault = AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3) });
+        MethodInfo boostedForce = AccessTools.Method(typeof(Patches), nameof(Patches.BoostedAddForce), new[] { typeof(Rigidbody), typeof(Vector3), typeof(ForceMode) });
+        MethodInfo boostedForceDefault = AccessTools.Method(typeof(Patches), nameof(Patches.BoostedAddForce), new[] { typeof(Rigidbody), typeof(Vector3) });
+        MethodInfo invoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) });
+        MethodInfo enemyInvoke = AccessTools.Method(typeof(Patches), nameof(Patches.InvokeEnemy));
+        MethodInfo cancelInvoke = AccessTools.Method(
+            typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) });
+        MethodInfo cancelAllInvokes = AccessTools.Method(
+            typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes);
+        MethodInfo enemyCancelInvoke = AccessTools.Method(typeof(Patches), nameof(Patches.CancelEnemyInvoke));
+        MethodInfo enemyCancelAllInvokes = AccessTools.Method(typeof(Patches), nameof(Patches.CancelAllEnemyInvokes));
+        MethodInfo timeSinceElapsed = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(TimeSince) });
+        MethodInfo timeSinceFromSeconds = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(float) });
+        MethodInfo enemyTimeSinceElapsed = AccessTools.Method(typeof(Patches), nameof(Patches.EnemyTimeSinceElapsed));
+        MethodInfo enemyTimeSinceFromSeconds = AccessTools.Method(typeof(Patches), nameof(Patches.EnemyTimeSinceFromSeconds));
+        ConstructorInfo waitForSeconds = AccessTools.Constructor(typeof(WaitForSeconds), new[] { typeof(float) });
+        ConstructorInfo enemyWaitForSeconds = AccessTools.Constructor(typeof(EnemyWaitForSeconds), new[] { typeof(float) });
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)
+            {
+                if (Equals(instruction.operand, deltaTimeGetter))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyDelta;
+                }
+                else if (Equals(instruction.operand, fixedDeltaTimeGetter))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyFixedDelta;
+                }
+                else if (Equals(instruction.operand, timeGetter))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyTime;
+                }
+                else if (Equals(instruction.operand, fixedTimeGetter))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyFixedTime;
+                }
+                else if (Equals(instruction.operand, invoke))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyInvoke;
+                }
+                else if (Equals(instruction.operand, cancelInvoke))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyCancelInvoke;
+                }
+                else if (Equals(instruction.operand, cancelAllInvokes))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyCancelAllInvokes;
+                }
+                else if (Equals(instruction.operand, timeSinceElapsed))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyTimeSinceElapsed;
+                }
+                else if (Equals(instruction.operand, timeSinceFromSeconds))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyTimeSinceFromSeconds;
+                }
+                else if (Equals(instruction.operand, setVelocity))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = boostedSet;
+                }
+                else if (Equals(instruction.operand, getVelocity))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = boostedGet;
+                }
+                else if (Equals(instruction.operand, addForce))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = boostedForce;
+                }
+                else if (Equals(instruction.operand, addForceDefault))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = boostedForceDefault;
+                }
+            }
+            else if (instruction.opcode == OpCodes.Newobj && Equals(instruction.operand, waitForSeconds))
+            {
+                instruction.operand = enemyWaitForSeconds;
+            }
+            yield return instruction;
+        }
+    }
+
+    // Only methods proven to feed Animator.speed into Rigidbody movement use
+    // this directed rewrite. Other animator reads keep their normal meaning.
+    public static IEnumerable<CodeInstruction> ReplaceBoostedEnemyAnimatorSpeedReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo getAnimatorSpeed = AccessTools.PropertyGetter(typeof(Animator), nameof(Animator.speed));
+        MethodInfo boostedAnimatorSpeed = AccessTools.Method(
+            typeof(Patches), nameof(Patches.BoostedGetAnimatorSpeed));
+        foreach (CodeInstruction instruction in ReplaceBoostedEnemyTimeReads(instructions))
+        {
+            if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                Equals(instruction.operand, getAnimatorSpeed))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = boostedAnimatorSpeed;
+            }
+            yield return instruction;
+        }
+    }
+
+    // Projectiles inherit the boost from the weapon that fired them.
+    public static void MarkEnemyProjectile(Projectile __instance)
+    {
+        if (__instance == null || !SandevistanPlugin.IsActive ||
+            __instance.GetComponent<SandevistanEnemyBoost>() != null)
+        {
+            return;
+        }
+        GameObject source = __instance.sourceWeapon;
+        bool inheritedFromSource = source != null &&
+            SandevistanEnemyBoost.FactorFor(source.transform) > 0f;
+        // sourceWeapon is only assigned by the player's Shotgun in the game
+        // assembly. Enemy projectiles therefore inherit from the closest boosted
+        // enemy at spawn, while explicitly excluding player-owned bullets.
+        SandevistanEnemyBoost nearby = !inheritedFromSource && !__instance.playerBullet
+            ? SandevistanEnemyBoost.FindNearestEnemyBoost(__instance.transform.position, 12f)
+            : null;
+        if (inheritedFromSource || nearby != null)
+        {
+            __instance.gameObject.AddComponent<SandevistanEnemyBoost>();
+            SandevistanPlugin.LogDebug("Enemy Sandevistan projectile inherited boost: " +
+                __instance.name + (nearby != null ? " from " + nearby.name : " from sourceWeapon."));
+        }
+    }
+
+
+    private static MethodInfo FindExternalTimeGetter(string propertyName)
+    {
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type type = assembly.GetType("The_Timestopper.Timestopper", throwOnError: false);
+            if (type != null)
+            {
+                return AccessTools.PropertyGetter(type, propertyName);
+            }
+        }
+        return null;
+    }
+}

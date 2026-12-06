@@ -1,0 +1,24 @@
+# Build output
+source/bin/
+source/obj/
+out/
+
+# Local diagnostics and tooling
+Scripts/.venv/
+.ruff_cache/
+
+# Game, BepInEx and Thorn assemblies must never be redistributed
+reference/Managed/
+*.dll
+*.pdb
+*.mdb
+
+# Internal working notes
+checkpoint.md
+.slim/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Sandevistan</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <GameManagedDirectory Condition="'$(GameManagedDirectory)' == ''"></GameManagedDirectory>
+    <BepInExCoreDirectory Condition="'$(BepInExCoreDirectory)' == ''"></BepInExCoreDirectory>
+    <ThornCoreDirectory Condition="'$(ThornCoreDirectory)' == ''"></ThornCoreDirectory>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <CheckForOverflowUnderflow>False</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <PropertyGroup />
+  <ItemGroup>
+    <Compile Remove="SampleApp/**/*.cs;The-Timestopper/**/*.cs" />
+    <None Update="UltrakillSandevistan/com.example.ultrakill.sandevistan.cfg" Link="com.example.ultrakill.sandevistan.cfg" TargetPath="com.example.ultrakill.sandevistan.cfg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../assets/sandevistan_*.wav" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../assets/cyberpsichosis.wav" Link="cyberpsichosis.wav" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" ExcludeAssets="runtime" PrivateAssets="all" Condition="'$(GameManagedDirectory)' == ''" />
+    <PackageReference Include="Talespire.BepInEx" Version="5.4.22" ExcludeAssets="runtime" PrivateAssets="all" Condition="'$(BepInExCoreDirectory)' == ''" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameManagedDirectory)' != ''">
+    <Reference Include="Assembly-CSharp"><HintPath>$(GameManagedDirectory)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(GameManagedDirectory)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AIModule"><HintPath>$(GameManagedDirectory)/UnityEngine.AIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameManagedDirectory)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(GameManagedDirectory)/UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AnimationModule"><HintPath>$(GameManagedDirectory)/UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AudioModule"><HintPath>$(GameManagedDirectory)/UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(GameManagedDirectory)/UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameManagedDirectory)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>$(GameManagedDirectory)/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(GameManagedDirectory)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(BepInExCoreDirectory)' != ''">
+    <Reference Include="BepInEx"><HintPath>$(BepInExCoreDirectory)/BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(BepInExCoreDirectory)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(ThornCoreDirectory)' != ''">
+    <Reference Include="ThornClient">
+      <HintPath>$(ThornCoreDirectory)/ThornClient.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
