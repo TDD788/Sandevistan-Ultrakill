@@ -27,7 +27,13 @@ jobs:
         run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('source/Sandevistan.csproj')"
 
       - name: Check plugin version
-        run: grep -q 'PluginVersion = "2.36.1"' source/UltrakillSandevistan/SandevistanPlugin.cs
+        run: grep -q 'PluginVersion = "2.37.0"' source/UltrakillSandevistan/SandevistanPlugin.cs
+
+      - name: Check embedded audio resources
+        run: |
+          for f in sandevistan_start sandevistan_active sandevistan_end cyberpsichosis; do
+            grep -q "EmbeddedResource Include=\"../assets/$f.wav\"" source/Sandevistan.csproj
+          done
 
       - name: Check required runtime assets are tracked by LFS
         run: |

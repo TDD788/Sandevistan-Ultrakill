@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.37.0 — audio embebido en el ensamblado
+
+- Los cuatro WAV (`sandevistan_start`, `sandevistan_active`, `sandevistan_end`, `cyberpsichosis`) pasan a ser recursos embebidos (`EmbeddedResource`) dentro de `Sandevistan.dll`; ya no se copian junto al plugin.
+- El cargador lee los bytes con `Assembly.GetManifestResourceStream` y los decodifica con el mismo parser PCM 16-bit hacia `AudioClip.Create` + `SetData`. Si existe un WAV del mismo nombre junto al DLL, ese archivo tiene prioridad y sustituye al recurso embebido.
+- `build.sh` / `build.ps1` solo instalan o copian la DLL; `INSTALL=1` verifica la DLL byte-identical.
+- Coste: el DLL crece a ~47,8 MB y la pista de cyberpsicosis decodifica ~92,5 MB de PCM en RAM al cargar (igual que antes, cuando el archivo estaba presente).
+- Compilación con 0 errores/0 advertencias. Recursos verificados con `monodis --manifest`: 4 entradas `Sandevistan.Assets.*`.
+
 ## 2.36.1 — retiro del modelo 3D dorsal
 
 - Se elimina por decisión del usuario todo el uso de sandevistan.glb: loader GLB, anclaje a spine.003, cambio de emisión, materiales especiales de afterimages, referencia Newtonsoft y empaquetado/instalación del asset.

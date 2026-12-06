@@ -20,8 +20,8 @@ assemblies are not distributed in this repository.
 
 ## Audio assets
 
-The following files are distributed with the mod and installed next to the
-plugin:
+The following files are embedded as resources inside `Sandevistan.dll` and
+decoded into memory at runtime:
 
 - `assets/sandevistan_start.wav`
 - `assets/sandevistan_active.wav`

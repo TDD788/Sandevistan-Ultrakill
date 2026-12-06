@@ -83,11 +83,7 @@ Salida: `source/bin/Release/netstandard2.1/Sandevistan.dll`.
 
 1. Instala BepInEx para ULTRAKILL.
 2. Instala **Thorn Core 0.5.0** en el mismo perfil. Deja `ThornClient.dll` en su propia carpeta; no lo copies dentro de la carpeta de Sandevistan.
-3. Copia `Sandevistan.dll` y los cuatro WAV a `BepInEx/plugins/Sandevistan/`:
-   - `sandevistan_start.wav`
-   - `sandevistan_active.wav`
-   - `sandevistan_end.wav`
-   - `cyberpsichosis.wav`
+3. Copia `Sandevistan.dll` a `BepInEx/plugins/Sandevistan/`. Los cuatro WAV van embebidos en la DLL; no hacen falta archivos de audio sueltos. Un WAV colocado junto al DLL sustituye al recurso embebido.
 4. Configgy es opcional.
 5. Comprueba que no haya otro `Sandevistan.dll` en otra carpeta de plugins.
 
@@ -146,7 +142,7 @@ Compilar e instalar no demuestra el comportamiento en runtime. La lista anterior
 ## Estructura
 
 ```text
-assets/                 WAV de runtime (Git LFS)
+assets/                 WAV fuente embebidos en la DLL (Git LFS)
 install/                Notas de instalación para el jugador
 reference/              Cómo aportar tus propios ensamblados del juego
 Scripts/                Scripts de diagnóstico opcionales

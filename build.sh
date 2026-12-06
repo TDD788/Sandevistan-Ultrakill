@@ -118,15 +118,9 @@ if [[ "$INSTALL" == "1" ]]; then
     install -m 0644 "$ASSEMBLY" "$PLUGIN_DIR/Sandevistan.dll"
     cmp --silent "$ASSEMBLY" "$PLUGIN_DIR/Sandevistan.dll" || die "Installed DLL differs from built DLL."
 
-    for sound in sandevistan_start.wav sandevistan_active.wav sandevistan_end.wav cyberpsichosis.wav; do
-        check_file "$OUTPUT_DIR/$sound"
-        install -m 0644 "$OUTPUT_DIR/$sound" "$PLUGIN_DIR/$sound"
-        cmp --silent "$OUTPUT_DIR/$sound" "$PLUGIN_DIR/$sound" || die "Installed sound differs: $sound"
-    done
-
-    success "Installed and verified byte-identical DLL + 4 WAV files: $PLUGIN_DIR"
+    success "Installed and verified byte-identical DLL (audio embedded): $PLUGIN_DIR"
 else
-    info "Build only. Copy Sandevistan.dll and the 4 WAV files from:"
+    info "Build only. Copy Sandevistan.dll from:"
     info "  $OUTPUT_DIR"
     info "to BepInEx/plugins/Sandevistan/ (or rerun with INSTALL=1)."
 fi

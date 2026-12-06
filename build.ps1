@@ -96,6 +96,5 @@ if ($LASTEXITCODE -ne 0) {
 
 $output = Join-Path $PSScriptRoot "source/bin/Release/netstandard2.1"
 Write-Host "Build succeeded. Output: $output"
-Write-Host "Copy Sandevistan.dll and the four WAV files into BepInEx/plugins/Sandevistan/."
-Write-Host "WAV files: sandevistan_start.wav, sandevistan_active.wav, sandevistan_end.wav, cyberpsichosis.wav."
+Write-Host "Copy Sandevistan.dll into BepInEx/plugins/Sandevistan/ (audio is embedded in the DLL)."
 Write-Host "This build requires Thorn Core at runtime; keep ThornClient.dll installed in its own Thorn_Core folder."

@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.example.ultrakill.sandevistan", "Sandevistan", "2.36.1")]
+[BepInPlugin("com.example.ultrakill.sandevistan", "Sandevistan", "2.37.0")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
@@ -22,7 +22,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "2.36.1";
+	public const string PluginVersion = "2.37.0";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;
@@ -3368,47 +3368,92 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_activeAudio.loop = true;
 		_activeAudio.spatialBlend = 0f;
 		_activeAudio.ignoreListenerPause = false;
-		string directoryName = Path.GetDirectoryName(((BaseUnityPlugin)this).Info.Location);
-		string startPath = Path.Combine(directoryName, "sandevistan_start.wav");
-		string activePath = Path.Combine(directoryName, "sandevistan_active.wav");
-		string endPath = Path.Combine(directoryName, "sandevistan_end.wav");
-		_startClip = LoadOptionalWav(startPath, "SandevistanStart");
-		_activeClip = LoadOptionalWav(activePath, "SandevistanActive");
-		_endClip = LoadOptionalWav(endPath, "SandevistanEnd");
-		_cyberpsychosisClip = LoadOptionalWav(Path.Combine(directoryName, "cyberpsichosis.wav"), "Cyberpsychosis");
+		_startClip = LoadWavAsset("sandevistan_start.wav", "SandevistanStart");
+		_activeClip = LoadWavAsset("sandevistan_active.wav", "SandevistanActive");
+		_endClip = LoadWavAsset("sandevistan_end.wav", "SandevistanEnd");
+		_cyberpsychosisClip = LoadWavAsset("cyberpsichosis.wav", "Cyberpsychosis");
 		if (_cyberpsychosisClip != null)
 		{
 			Logger.LogInfo("Cyberpsychosis audio loaded (1% activation event).");
 		}
 		if ((Object)(object)_startClip == (Object)null)
 		{
-			Logger.LogInfo("Optional sandevistan_start.wav not found; using synthesized activation audio.");
+			Logger.LogInfo("sandevistan_start.wav unavailable; using synthesized activation audio.");
 			_startClip = SynthStartClip();
 		}
 		if ((Object)(object)_activeClip == (Object)null)
 		{
-			Logger.LogInfo("Optional sandevistan_active.wav not found; using synthesized active ambience.");
+			Logger.LogInfo("sandevistan_active.wav unavailable; using synthesized active ambience.");
 			_activeClip = SynthActiveClip();
 		}
 		if ((Object)(object)_endClip == (Object)null)
 		{
-			Logger.LogInfo("Optional sandevistan_end.wav not found; using synthesized deactivation audio.");
+			Logger.LogInfo("sandevistan_end.wav unavailable; using synthesized deactivation audio.");
 			_endClip = SynthEndClip();
 		}
 	}
 
-	private AudioClip LoadOptionalWav(string path, string clipName)
+	private AudioClip LoadWavAsset(string fileName, string clipName)
 	{
-		if (!File.Exists(path))
+		byte[] data = ReadWavBytes(fileName);
+		if (data == null)
 		{
 			return null;
 		}
-		AudioClip clip = LoadWav(path, clipName);
+		AudioClip clip = DecodeWav(data, clipName);
 		if (clip == null)
 		{
-			Logger.LogWarning("Could not decode optional WAV: " + path + ". Using synthesized fallback.");
+			Logger.LogWarning("Could not decode WAV asset: " + fileName + ". Using synthesized fallback.");
 		}
 		return clip;
+	}
+
+	private byte[] ReadWavBytes(string fileName)
+	{
+		// A file placed next to the plugin overrides the embedded copy.
+		try
+		{
+			string directoryName = Path.GetDirectoryName(((BaseUnityPlugin)this).Info.Location);
+			string path = Path.Combine(directoryName, fileName);
+			if (File.Exists(path))
+			{
+				return File.ReadAllBytes(path);
+			}
+		}
+		catch
+		{
+			// Fall through to the embedded resource.
+		}
+		Assembly assembly = typeof(SandevistanPlugin).Assembly;
+		string suffix = ".Assets." + fileName;
+		string[] names = assembly.GetManifestResourceNames();
+		for (int i = 0; i < names.Length; i++)
+		{
+			if (!names[i].EndsWith(suffix, StringComparison.Ordinal))
+			{
+				continue;
+			}
+			using (Stream stream = assembly.GetManifestResourceStream(names[i]))
+			{
+				if (stream == null)
+				{
+					return null;
+				}
+				byte[] buffer = new byte[stream.Length];
+				int offset = 0;
+				while (offset < buffer.Length)
+				{
+					int read = stream.Read(buffer, offset, buffer.Length - offset);
+					if (read <= 0)
+					{
+						break;
+					}
+					offset += read;
+				}
+				return buffer;
+			}
+		}
+		return null;
 	}
 
 	private void DestroyAudioClips()
@@ -3443,16 +3488,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 	}
 
-	private AudioClip LoadWav(string path, string clipName)
+	private AudioClip DecodeWav(byte[] array, string clipName)
 	{
 		try
 		{
-			if (!File.Exists(path))
-			{
-				return null;
-			}
-			byte[] array = File.ReadAllBytes(path);
-			if (array.Length < 44 || array[0] != 82)
+			if (array == null || array.Length < 44 || array[0] != 82)
 			{
 				return null;
 			}
