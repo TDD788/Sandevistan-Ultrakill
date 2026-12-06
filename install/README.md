@@ -7,7 +7,7 @@
    permanecer en su propia carpeta.
 3. Configgy es opcional. Si está instalado, genera su menú a partir de las
    entradas BepInEx de Sandevistan.
-4. Copia a `BepInEx/plugins/Sandevistan/` solo `Sandevistan.dll`. Los cuatro WAV van embebidos en la DLL; no hacen falta archivos de audio sueltos. Si colocas un WAV con el mismo nombre junto al DLL, ese archivo sustituye al recurso embebido.
+4. Copia a `BepInEx/plugins/Sandevistan/` `Sandevistan.dll` y los cuatro WAV (`sandevistan_start.wav`, `sandevistan_active.wav`, `sandevistan_end.wav`, `cyberpsichosis.wav`). El plugin lee el audio de esa carpeta al iniciar; la DLL no contiene audio.
 5. Comprueba que no haya otra versión de `Sandevistan.dll` en otra carpeta de
    plugins.
 

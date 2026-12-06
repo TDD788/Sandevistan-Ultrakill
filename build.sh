@@ -16,6 +16,7 @@ set -Eeuo pipefail
 #   OUTPUT_ROOT, PLUGIN_DIR, DOTNET
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ASSETS_DIR="$PROJECT_ROOT/assets"
 
 GAME_ROOT="${GAME_ROOT:-}"
 if [[ -z "$GAME_ROOT" ]]; then
@@ -118,9 +119,16 @@ if [[ "$INSTALL" == "1" ]]; then
     install -m 0644 "$ASSEMBLY" "$PLUGIN_DIR/Sandevistan.dll"
     cmp --silent "$ASSEMBLY" "$PLUGIN_DIR/Sandevistan.dll" || die "Installed DLL differs from built DLL."
 
-    success "Installed and verified byte-identical DLL (audio embedded): $PLUGIN_DIR"
+    for asset in sandevistan_start.wav sandevistan_active.wav sandevistan_end.wav cyberpsichosis.wav; do
+        check_file "$ASSETS_DIR/$asset"
+        install -m 0644 "$ASSETS_DIR/$asset" "$PLUGIN_DIR/$asset"
+        cmp --silent "$ASSETS_DIR/$asset" "$PLUGIN_DIR/$asset" || die "Installed audio differs: $asset"
+    done
+
+    success "Installed and verified byte-identical DLL and audio assets: $PLUGIN_DIR"
 else
-    info "Build only. Copy Sandevistan.dll from:"
+    info "Build only. Copy Sandevistan.dll and the four WAV files from:"
     info "  $OUTPUT_DIR"
+    info "  $ASSETS_DIR"
     info "to BepInEx/plugins/Sandevistan/ (or rerun with INSTALL=1)."
 fi

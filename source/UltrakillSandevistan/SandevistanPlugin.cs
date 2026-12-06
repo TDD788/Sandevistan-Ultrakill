@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.example.ultrakill.sandevistan", "Sandevistan", "2.37.0")]
+[BepInPlugin("com.example.ultrakill.sandevistan", "Sandevistan", "2.37.1")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
@@ -22,7 +22,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "2.37.0";
+	public const string PluginVersion = "2.37.1";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;
@@ -3410,7 +3410,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private byte[] ReadWavBytes(string fileName)
 	{
-		// A file placed next to the plugin overrides the embedded copy.
 		try
 		{
 			string directoryName = Path.GetDirectoryName(((BaseUnityPlugin)this).Info.Location);
@@ -3419,39 +3418,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 			{
 				return File.ReadAllBytes(path);
 			}
+			Logger.LogWarning("Audio asset not found next to the plugin: " + path);
 		}
-		catch
+		catch (Exception exception)
 		{
-			// Fall through to the embedded resource.
-		}
-		Assembly assembly = typeof(SandevistanPlugin).Assembly;
-		string suffix = ".Assets." + fileName;
-		string[] names = assembly.GetManifestResourceNames();
-		for (int i = 0; i < names.Length; i++)
-		{
-			if (!names[i].EndsWith(suffix, StringComparison.Ordinal))
-			{
-				continue;
-			}
-			using (Stream stream = assembly.GetManifestResourceStream(names[i]))
-			{
-				if (stream == null)
-				{
-					return null;
-				}
-				byte[] buffer = new byte[stream.Length];
-				int offset = 0;
-				while (offset < buffer.Length)
-				{
-					int read = stream.Read(buffer, offset, buffer.Length - offset);
-					if (read <= 0)
-					{
-						break;
-					}
-					offset += read;
-				}
-				return buffer;
-			}
+			Logger.LogWarning("Could not read audio asset " + fileName + ": " + exception.Message);
 		}
 		return null;
 	}

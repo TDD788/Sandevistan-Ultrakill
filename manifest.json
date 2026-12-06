@@ -1,0 +1,11 @@
+{
+    "name": "Sandevistan",
+    "author": "TDD788",
+    "version_number": "2.37.1",
+    "website_url": "https://github.com/TDD788/Sandevistan-Ultrakill",
+    "description": "Sandevistan-style time manipulation for ULTRAKILL: the world slows, the player keeps a separate clock, and rare activations trigger cyberpsychosis.",
+    "dependencies": [
+        "BepInEx-BepInExPack-5.4.2100",
+        "end_4-Thorn_Core-0.5.0"
+    ]
+}

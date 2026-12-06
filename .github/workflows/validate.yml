@@ -27,12 +27,16 @@ jobs:
         run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('source/Sandevistan.csproj')"
 
       - name: Check plugin version
-        run: grep -q 'PluginVersion = "2.37.0"' source/UltrakillSandevistan/SandevistanPlugin.cs
+        run: grep -q 'PluginVersion = "2.37.1"' source/UltrakillSandevistan/SandevistanPlugin.cs
 
-      - name: Check embedded audio resources
+      - name: Check audio assets stay external
         run: |
+          if grep -q 'EmbeddedResource' source/Sandevistan.csproj; then
+            echo "Audio must not be embedded in the assembly."
+            exit 1
+          fi
           for f in sandevistan_start sandevistan_active sandevistan_end cyberpsichosis; do
-            grep -q "EmbeddedResource Include=\"../assets/$f.wav\"" source/Sandevistan.csproj
+            test -f "assets/$f.wav"
           done
 
       - name: Check required runtime assets are tracked by LFS

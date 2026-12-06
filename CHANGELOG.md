@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.37.1 — audio externo restaurado
+
+- Se revierte el embebido de 2.37.0: los cuatro WAV vuelven a distribuirse junto a `Sandevistan.dll` y `ReadWavBytes` solo lee archivos locales. El DLL vuelve a ~146 KB y no contiene recursos de audio.
+- `build.sh` con `INSTALL=1` copia la DLL y los cuatro WAV, y verifica ambos byte-identical. `package.sh` los incluye en `plugins/Sandevistan/`.
+- Se actualizan README, guía de instalación, THIRD_PARTY y la validación de CI para exigir audio externo.
+- Compilación con 0 errores/0 advertencias; DLL verificada sin recursos embebidos con `monodis --manifest`.
+
 ## 2.37.0 — audio embebido en el ensamblado
 
 - Los cuatro WAV (`sandevistan_start`, `sandevistan_active`, `sandevistan_end`, `cyberpsichosis`) pasan a ser recursos embebidos (`EmbeddedResource`) dentro de `Sandevistan.dll`; ya no se copian junto al plugin.
