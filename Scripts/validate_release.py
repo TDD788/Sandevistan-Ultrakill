@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-EXPECTED_VERSION = "2.38.1"
+EXPECTED_VERSION = "2.38.2"
 EXPECTED_GUID = "com.sadevgod.sandevistan"
 TEMPLATE_NAME = f"{EXPECTED_GUID}.cfg"
 OLD_TEMPLATE_NAME = "com.example.ultrakill.sandevistan.cfg"
@@ -125,8 +125,8 @@ def validate_source(root):
         "Thorn must expose exactly 37 settings.",
     )
     require(
-        len(re.findall(r'TrackConfigEntry\("', plugin)) == 43,
-        "The plugin must track exactly 43 BepInEx entries.",
+        len(re.findall(r'TrackConfigEntry\("', plugin)) == 45,
+        "The plugin must track exactly 45 BepInEx entries.",
     )
     require(
         "com.sadevgod.sandevistan.settings" in settings,
