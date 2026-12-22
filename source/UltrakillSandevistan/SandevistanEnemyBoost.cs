@@ -23,6 +23,10 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     internal static SandevistanEnemyBoost CurrentBoost;
 
     private static readonly List<SandevistanEnemyBoost> Active = new List<SandevistanEnemyBoost>();
+    private static readonly FieldInfo DefaultSpeedField = typeof(Enemy).GetField(
+        "defaultSpeed", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly Dictionary<Type, FieldInfo[]> TimeSinceFields =
+        new Dictionary<Type, FieldInfo[]>();
 
     private NavMeshAgent _agent;
     private Animator _animator;
@@ -33,15 +37,17 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private float _baseAngularSpeed;
     private float _baseAcceleration;
     private float _baseAnimatorSpeed = 1f;
+    private float _baseDefaultSpeed;
+    private bool _hasDefaultSpeed;
     private bool _captured;
     private bool _visualApplied;
+    private float _lastAppliedAgentSpeed;
+    private float _lastAppliedAgentAngularSpeed;
+    private float _lastAppliedAgentAcceleration;
+    private float _lastAppliedAnimatorSpeed;
+    private SandevistanEnemyAfterimage _afterimages;
     private float _time;
     private float _nextDiagnosticAt;
-    private TrailRenderer _trail;
-    private GameObject _trailRoot;
-    private Material _trailMaterial;
-    private Transform _trailAnchor;
-    private Vector3 _trailAnchorOffset;
 
     private sealed class RendererVisualState
     {
@@ -85,6 +91,11 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     {
         _time = Time.time;
         _enemy = GetComponent<Enemy>();
+        if (_enemy != null && DefaultSpeedField != null)
+        {
+            _baseDefaultSpeed = (float)DefaultSpeedField.GetValue(_enemy);
+            _hasDefaultSpeed = true;
+        }
         _customGravity = GetComponentInChildren<CustomGravity>(true);
         _gravityBodies = GetComponentsInChildren<Rigidbody>(true);
         _agent = GetComponent<NavMeshAgent>();
@@ -100,8 +111,9 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             _baseAnimatorSpeed = _animator.speed;
         }
         _captured = true;
+        _afterimages = new SandevistanEnemyAfterimage();
+        _afterimages.Initialize(transform);
         ApplyVisualMarker();
-        CreateTrail();
         if (!Active.Contains(this))
         {
             Active.Add(this);
@@ -114,13 +126,6 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             return;
         }
-        if (_trailRoot != null)
-        {
-            _trailRoot.transform.position = _trailAnchor != null
-                ? _trailAnchor.TransformPoint(_trailAnchorOffset)
-                : transform.position;
-            _trailRoot.transform.localScale = Vector3.one;
-        }
         _time += Time.unscaledDeltaTime * Rate;
         float factor = Factor;
         if (_agent != null)
@@ -130,11 +135,16 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             // Acceleration is distance/time². Without this conversion the agent
             // has a huge target speed but takes ~100x longer to reach it.
             _agent.acceleration = _baseAcceleration * factor * factor;
+            _lastAppliedAgentSpeed = _agent.speed;
+            _lastAppliedAgentAngularSpeed = _agent.angularSpeed;
+            _lastAppliedAgentAcceleration = _agent.acceleration;
         }
         if (_animator != null)
         {
             _animator.speed = _baseAnimatorSpeed * factor;
+            _lastAppliedAnimatorSpeed = _animator.speed;
         }
+        _afterimages?.Tick();
         if (SandevistanPlugin.DebugLogging && Time.unscaledTime >= _nextDiagnosticAt)
         {
             _nextDiagnosticAt = Time.unscaledTime + 0.5f;
@@ -185,11 +195,39 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     {
         if (_agent != null)
         {
-            _baseSpeed = _agent.speed;
-            _baseAngularSpeed = _agent.angularSpeed;
-            _baseAcceleration = _agent.acceleration;
+            // Only an external write establishes a new base. Capturing our own
+            // boosted value would multiply the base again on every modifier call.
+            bool speedWasBoosted = Mathf.Approximately(_agent.speed, _lastAppliedAgentSpeed);
+            if (!speedWasBoosted)
+            {
+                _baseSpeed = _agent.speed;
+            }
+            if (_enemy != null && DefaultSpeedField != null)
+            {
+                float defaultSpeed = (float)DefaultSpeedField.GetValue(_enemy);
+                if (speedWasBoosted && SandevistanPlugin.IsActive &&
+                    !Mathf.Approximately(defaultSpeed, _baseDefaultSpeed))
+                {
+                    // ApplySpeedModifiers can cache our boosted nma.speed in
+                    // Enemy.defaultSpeed. Normalize that cache before the next
+                    // grounded update or Sandevistan restoration reads it.
+                    defaultSpeed /= Mathf.Max(Factor, 0.0001f);
+                    DefaultSpeedField.SetValue(_enemy, defaultSpeed);
+                    _baseSpeed = defaultSpeed;
+                }
+                _baseDefaultSpeed = defaultSpeed;
+                _hasDefaultSpeed = true;
+            }
+            if (!Mathf.Approximately(_agent.angularSpeed, _lastAppliedAgentAngularSpeed))
+            {
+                _baseAngularSpeed = _agent.angularSpeed;
+            }
+            if (!Mathf.Approximately(_agent.acceleration, _lastAppliedAgentAcceleration))
+            {
+                _baseAcceleration = _agent.acceleration;
+            }
         }
-        if (_animator != null)
+        if (_animator != null && !Mathf.Approximately(_animator.speed, _lastAppliedAnimatorSpeed))
         {
             _baseAnimatorSpeed = _animator.speed;
         }
@@ -198,6 +236,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private void OnDestroy()
     {
         Restore();
+        _afterimages?.Destroy();
         Active.Remove(this);
     }
 
@@ -217,101 +256,14 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             _animator.speed = _baseAnimatorSpeed;
         }
+        if (_enemy != null && DefaultSpeedField != null && _hasDefaultSpeed)
+        {
+            DefaultSpeedField.SetValue(_enemy, _baseDefaultSpeed);
+        }
         RebaseTimeSinceFields();
         RestoreVisualMarker();
-        if (_trailRoot != null)
-        {
-            Destroy(_trailRoot);
-            _trailRoot = null;
-            _trail = null;
-        }
-        if (_trailMaterial != null)
-        {
-            Destroy(_trailMaterial);
-            _trailMaterial = null;
-        }
+        _afterimages?.Clear();
         _captured = false;
-    }
-
-    private void CreateTrail()
-    {
-        Shader shader = Shader.Find("Legacy Shaders/Particles/Additive") ??
-            Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default") ?? Shader.Find("Standard");
-        if (shader == null)
-        {
-            return;
-        }
-        _trailMaterial = new Material(shader)
-        {
-            name = "SandevistanEnemyTrail",
-            hideFlags = HideFlags.HideAndDontSave,
-            renderQueue = 3000
-        };
-
-        Bounds modelBounds = new Bounds(transform.position, Vector3.zero);
-        bool hasBounds = false;
-        Renderer anchorRenderer = null;
-        foreach (Renderer renderer in GetComponentsInChildren<Renderer>(false))
-        {
-            if (renderer == null || renderer is TrailRenderer ||
-                (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer)))
-            {
-                continue;
-            }
-            if (anchorRenderer == null)
-            {
-                anchorRenderer = renderer;
-            }
-            if (!hasBounds)
-            {
-                modelBounds = renderer.bounds;
-                hasBounds = true;
-            }
-            else
-            {
-                modelBounds.Encapsulate(renderer.bounds);
-            }
-        }
-        _trailAnchor = anchorRenderer != null ? anchorRenderer.transform : transform;
-        _trailAnchorOffset = _trailAnchor.InverseTransformPoint(
-            hasBounds ? modelBounds.center : transform.position);
-        float modelHeight = hasBounds ? modelBounds.size.y : 1f;
-        float trailWidth = Mathf.Max(0.001f, modelHeight * 0.12f);
-
-        // Projectiles often already have a TrailRenderer. Unity refuses a second
-        // one on the same GameObject and returns null, aborting boost Awake.
-        _trailRoot = new GameObject("SandevistanEnemyTrail");
-        // Keep trail width in model/world units instead of inheriting tiny or
-        // huge enemy scales. Update follows the model anchor independently.
-        _trailRoot.transform.SetParent(null, false);
-        _trailRoot.transform.localScale = Vector3.one;
-        _trailRoot.transform.position = hasBounds ? modelBounds.center : transform.position;
-        _trail = _trailRoot.AddComponent<TrailRenderer>();
-        _trail.sharedMaterial = _trailMaterial;
-        _trail.alignment = LineAlignment.View;
-        _trail.time = 0.45f;
-        _trail.minVertexDistance = Mathf.Max(0.001f, modelHeight * 0.04f);
-        _trail.startWidth = trailWidth;
-        _trail.endWidth = 0f;
-        _trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        _trail.receiveShadows = false;
-        _trail.autodestruct = false;
-        _trail.emitting = true;
-        Gradient gradient = new Gradient();
-        gradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(new Color(1f, 0.03f, 0.58f), 0f),
-                new GradientColorKey(new Color(0.62f, 0.04f, 1f), 0.52f),
-                new GradientColorKey(new Color(1f, 0.05f, 0.08f), 1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0.95f, 0f),
-                new GradientAlphaKey(0.65f, 0.55f),
-                new GradientAlphaKey(0f, 1f)
-            });
-        _trail.colorGradient = gradient;
     }
 
     private void ApplyVisualMarker()
@@ -320,7 +272,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             return;
         }
-        Color temporalColor = new Color(1f, 0.03f, 0.58f, 1f);
+        Color temporalColor = new Color(0.06f, 0.85f, 1f, 1f);
         foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
         {
             if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer))
@@ -407,23 +359,42 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             return;
         }
-        foreach (Component component in GetComponents<Component>())
+        foreach (Component component in GetComponentsInChildren<Component>(true))
         {
-            for (Type current = component.GetType(); current != null && current != typeof(MonoBehaviour); current = current.BaseType)
+            if (component == null)
             {
-                foreach (FieldInfo field in current.GetFields(
-                    BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                continue;
+            }
+            foreach (FieldInfo field in GetTimeSinceFields(component.GetType()))
+            {
+                TimeSince value = (TimeSince)field.GetValue(component);
+                value.time += worldOffset;
+                field.SetValue(component, value);
+            }
+        }
+    }
+
+    private static FieldInfo[] GetTimeSinceFields(Type type)
+    {
+        if (TimeSinceFields.TryGetValue(type, out FieldInfo[] cached))
+        {
+            return cached;
+        }
+        List<FieldInfo> fields = new List<FieldInfo>();
+        for (Type current = type; current != null && current != typeof(MonoBehaviour); current = current.BaseType)
+        {
+            foreach (FieldInfo field in current.GetFields(
+                BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (field.FieldType == typeof(TimeSince))
                 {
-                    if (field.FieldType != typeof(TimeSince))
-                    {
-                        continue;
-                    }
-                    TimeSince value = (TimeSince)field.GetValue(component);
-                    value.time += worldOffset;
-                    field.SetValue(component, value);
+                    fields.Add(field);
                 }
             }
         }
+        FieldInfo[] result = fields.ToArray();
+        TimeSinceFields[type] = result;
+        return result;
     }
 
     internal static SandevistanEnemyBoost BoostForExecutionInstance(object instance)
@@ -582,6 +553,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     internal static void ClearAll()
     {
+        Patches.CancelAllPendingEnemyInvokes();
         for (int i = Active.Count - 1; i >= 0; i--)
         {
             SandevistanEnemyBoost boost = Active[i];

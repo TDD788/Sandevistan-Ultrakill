@@ -1,3 +1,6 @@
+# Build-only: compiles Sandevistan.dll without installing or packaging it.
+# Copy the DLL and four WAV files manually, or use package.sh on Linux/WSL.
+
 param(
     [string]$GameManagedDirectory = (Join-Path $PSScriptRoot "reference/Managed"),
     [Parameter(Mandatory = $true)]
@@ -48,6 +51,7 @@ $requiredGameAssemblies = @(
     "Assembly-CSharp.dll",
     "UnityEngine.dll",
     "UnityEngine.CoreModule.dll",
+    "UnityEngine.AIModule.dll",
     "UnityEngine.PhysicsModule.dll",
     "UnityEngine.AnimationModule.dll",
     "UnityEngine.AudioModule.dll",

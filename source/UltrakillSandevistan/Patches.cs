@@ -341,6 +341,19 @@ internal static class Patches
         }
     }
 
+    private sealed class PendingPlayerInvoke
+    {
+        internal MonoBehaviour Behaviour;
+        internal MonoBehaviour Runner;
+        internal Coroutine Routine;
+        internal string MethodName;
+        internal float Time;
+        internal bool ArmamentClock;
+    }
+
+    private static readonly List<PendingPlayerInvoke> PendingPlayerInvokes =
+        new List<PendingPlayerInvoke>();
+
     // MonoBehaviour.Invoke always runs on Unity's scaled clock, so weapon
     // charge-ups, hammer impacts and cooldown callbacks took ~100x longer while
     // Sandevistan was active. Route them through a player-clock wait instead.
@@ -354,6 +367,56 @@ internal static class Patches
         InvokePlayerCore(behaviour, methodName, time, armamentClock: true);
     }
 
+    public static void CancelPlayerArmamentInvoke(MonoBehaviour behaviour, string methodName)
+    {
+        if (behaviour == null)
+        {
+            return;
+        }
+        behaviour.CancelInvoke(methodName);
+        CancelPendingPlayerInvokes(behaviour, methodName);
+    }
+
+    public static void CancelAllPlayerArmamentInvokes(MonoBehaviour behaviour)
+    {
+        if (behaviour == null)
+        {
+            return;
+        }
+        behaviour.CancelInvoke();
+        CancelPendingPlayerInvokes(behaviour, null);
+    }
+
+    public static void CancelAllPendingPlayerInvokes()
+    {
+        foreach (PendingPlayerInvoke pending in PendingPlayerInvokes)
+        {
+            if (pending.Runner != null && pending.Routine != null)
+            {
+                pending.Runner.StopCoroutine(pending.Routine);
+            }
+        }
+        PendingPlayerInvokes.Clear();
+    }
+
+    private static void CancelPendingPlayerInvokes(MonoBehaviour behaviour, string methodName)
+    {
+        for (int i = PendingPlayerInvokes.Count - 1; i >= 0; i--)
+        {
+            PendingPlayerInvoke pending = PendingPlayerInvokes[i];
+            if (pending.Behaviour != behaviour ||
+                (methodName != null && pending.MethodName != methodName))
+            {
+                continue;
+            }
+            if (pending.Runner != null && pending.Routine != null)
+            {
+                pending.Runner.StopCoroutine(pending.Routine);
+            }
+            PendingPlayerInvokes.RemoveAt(i);
+        }
+    }
+
     private static void InvokePlayerCore(
         MonoBehaviour behaviour, string methodName, float time, bool armamentClock)
     {
@@ -361,40 +424,58 @@ internal static class Patches
         {
             return;
         }
+        // Unity keeps at most one pending Invoke with a given method name.
+        CancelPendingPlayerInvokes(behaviour, methodName);
         if (!SandevistanPlugin.IsActive)
         {
             behaviour.Invoke(methodName, time);
             return;
         }
-        // Run the wait on the plugin: StartCoroutine on a disabled weapon would
-        // throw, while Unity's own Invoke still fires its callback.
         MonoBehaviour runner = SandevistanPlugin.CoroutineRunner != null
             ? SandevistanPlugin.CoroutineRunner
             : behaviour;
-        runner.StartCoroutine(InvokePlayerRoutine(behaviour, methodName, time, armamentClock));
+        PendingPlayerInvoke pending = new PendingPlayerInvoke
+        {
+            Behaviour = behaviour,
+            Runner = runner,
+            MethodName = methodName,
+            Time = time,
+            ArmamentClock = armamentClock
+        };
+        PendingPlayerInvokes.Add(pending);
+        try
+        {
+            pending.Routine = runner.StartCoroutine(InvokePlayerRoutine(pending));
+        }
+        catch (Exception)
+        {
+            PendingPlayerInvokes.Remove(pending);
+            throw;
+        }
     }
 
-    private static IEnumerator InvokePlayerRoutine(
-        MonoBehaviour behaviour, string methodName, float time, bool armamentClock)
+    private static IEnumerator InvokePlayerRoutine(PendingPlayerInvoke pending)
     {
-        if (armamentClock)
+        if (pending.ArmamentClock)
         {
-            yield return new PlayerWeaponWaitForSeconds(time);
+            yield return new PlayerWeaponWaitForSeconds(pending.Time);
         }
         else
         {
-            yield return new PlayerWaitForSeconds(time);
+            yield return new PlayerWaitForSeconds(pending.Time);
         }
-        if (behaviour == null)
+        PendingPlayerInvokes.Remove(pending);
+        if (pending.Behaviour == null)
         {
             yield break;
         }
         // Invoke(string) always selects the parameterless overload. ShootSaw()
         // and ShootSaw(bool) made an unqualified reflection lookup ambiguous.
-        MethodInfo method = AccessTools.Method(behaviour.GetType(), methodName, Type.EmptyTypes);
+        MethodInfo method = AccessTools.Method(
+            pending.Behaviour.GetType(), pending.MethodName, Type.EmptyTypes);
         if (method != null)
         {
-            method.Invoke(behaviour, null);
+            method.Invoke(pending.Behaviour, null);
         }
     }
 
@@ -808,6 +889,18 @@ internal static class Patches
             }
             PendingEnemyInvokes.RemoveAt(i);
         }
+    }
+
+    public static void CancelAllPendingEnemyInvokes()
+    {
+        foreach (PendingEnemyInvoke pending in PendingEnemyInvokes)
+        {
+            if (pending.Runner != null && pending.Routine != null)
+            {
+                pending.Runner.StopCoroutine(pending.Routine);
+            }
+        }
+        PendingEnemyInvokes.Clear();
     }
 
     public static void BoostedSetVelocity(Rigidbody body, Vector3 value)

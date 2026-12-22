@@ -7,7 +7,10 @@
    permanecer en su propia carpeta.
 3. Configgy es opcional. Si está instalado, genera su menú a partir de las
    entradas BepInEx de Sandevistan.
-4. Copia a `BepInEx/plugins/Sandevistan/` `Sandevistan.dll` y los cuatro WAV (`sandevistan_start.wav`, `sandevistan_active.wav`, `sandevistan_end.wav`, `cyberpsichosis.wav`). El plugin lee el audio de esa carpeta al iniciar; la DLL no contiene audio.
+4. Copia `Sandevistan.dll` y los cuatro WAV (`sandevistan_start.wav`,
+   `sandevistan_active.wav`, `sandevistan_end.wav`, `cyberpsichosis.wav`)
+   a `BepInEx/plugins/Sandevistan/`. El plugin lee el audio de esa carpeta al
+   iniciar; la DLL no contiene audio.
 5. Comprueba que no haya otra versión de `Sandevistan.dll` en otra carpeta de
    plugins.
 
@@ -15,9 +18,43 @@ Durante Sandevistan, el mod suspende temporalmente `Source-movement-ultrakill
 (bhop)` si detecta que está activo, porque ambos modifican la velocidad del
 Rigidbody del jugador. Al apagar Sandevistan restaura el estado previo.
 
-Configgy y Thorn presentan las mismas opciones. Los cambios en Thorn se reflejan
-en las entradas BepInEx y viceversa. No se exponen opciones para modificar salto,
-gravedad ni fuerzas físicas del jugador.
+## Configuración y Thorn
 
-La configuración vive en
-`BepInEx/config/com.example.ultrakill.sandevistan.cfg`.
+El GUID del plugin es `com.sadevgod.sandevistan`. La configuración runtime vive
+en `BepInEx/config/com.sadevgod.sandevistan.cfg`.
+
+Thorn expone **37 de las 43** entradas BepInEx. Las dos opciones de `Enemies`
+y las cuatro de `Cyberpsychosis` solo se editan mediante el archivo BepInEx o
+Configgy; no tienen controles propios en Thorn. Ninguna superficie expone
+opciones para modificar salto, gravedad ni fuerzas físicas del jugador.
+
+Thorn también descubre el widget **Sandevistan Energy**. Puedes activarlo,
+moverlo y cambiar su estilo desde el HUD/cliente Thorn; muestra energía,
+cuenta atrás y estados activo/recarga/cyberpsicosis. El antiguo panel OnGUI y
+sus opciones `HUD.Enabled`/`HUD.AccentColor` fueron eliminados; Thorn es el
+único indicador de energía.
+
+## Migración manual desde el GUID anterior
+
+Al iniciar, si `com.sadevgod.sandevistan.cfg` no existía, el plugin importa
+los valores compatibles de `com.example.ultrakill.sandevistan.cfg`, conserva el
+archivo antiguo y convierte el antiguo `AfterimageScale` cuadrático a escala
+lineal. Si el destino ya existe, la importación se omite y no se sobrescriben
+sus valores.
+
+Para hacer una copia de seguridad o una recuperación manual, copia el archivo
+antiguo **solo si el destino nuevo todavía no existe**. Desde el directorio de
+ULTRAKILL:
+
+```bash
+if [ ! -e "BepInEx/config/com.sadevgod.sandevistan.cfg" ]; then
+  cp -- "BepInEx/config/com.example.ultrakill.sandevistan.cfg" \
+    "BepInEx/config/com.sadevgod.sandevistan.cfg"
+fi
+```
+
+Una copia manual evita la conversión automática del plugin. Aplica
+`nuevaEscala = escalaAntigua² / 9` (el antiguo `3` pasa a `1`).
+Si `com.sadevgod.sandevistan.cfg` ya existe, no ejecutes una copia encima:
+compara ambos archivos y fusiona manualmente los valores que quieras conservar.
+Mantén el archivo antiguo como respaldo.

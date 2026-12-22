@@ -2,7 +2,7 @@
 
 Mod de BepInEx 5 / Harmony que añade un efecto Sandevistan a ULTRAKILL: el mundo se ralentiza, el jugador conserva un reloj de movimiento independiente, ciertos enemigos reciben su propio Sandevistan y la activación puede disparar un evento raro de cyberpsicosis.
 
-> **Estado:** el código compila con 0 errores y 0 advertencias. El comportamiento en runtime está verificado en parte dentro del juego; los puntos pendientes figuran en [Verificación](#verificación). Este repositorio no redistribuye ninguna DLL de ULTRAKILL, BepInEx ni Thorn.
+> **Estado:** la versión 2.38.1 está publicada. La compilación fresca y el ZIP Thunderstore están verificados; la integración aún requiere las comprobaciones dentro del juego enumeradas en [Verificación](#verificación). Este repositorio no redistribuye ninguna DLL de ULTRAKILL, BepInEx ni Thorn.
 
 ## Características
 
@@ -14,7 +14,7 @@ Mod de BepInEx 5 / Harmony que añade un efecto Sandevistan a ULTRAKILL: el mund
 ### Enemigos
 - Cada enemigo recibe **una sola tirada** con entropía del sistema operativo al aparecer. La probabilidad por defecto es **10%** y el resultado queda guardado durante toda la vida de ese enemigo; activar o desactivar Sandevistan no vuelve a sortearlo.
 - Todos los enemigos designados vivos al activar reciben el boost, y los que aparecen durante el efecto se boostean tras inicializarse.
-- Los enemigos boosteados usan el reloj del jugador, incluidos IA, corutinas, `Invoke`, `TimeSince`, animación y Rigidbody compatibles. Sus proyectiles heredan el boost, el tinte y una estela magenta/morada/roja.
+- Los enemigos boosteados usan el reloj del jugador, incluidos IA, corutinas, `Invoke`, `TimeSince`, animación y Rigidbody compatibles. Sus proyectiles heredan el boost y el tinte. Los enemigos designados y sus proyectiles usan afterimages reales de su pose, capturadas solo con Sandevistan activo, visibilidad y movimiento. Comparten la configuración del trail del jugador, con intervalo mínimo de 0.05 s y un pool acotado de 2–12 copias por enemigo.
 - Durante la cyberpsicosis, los enemigos designados usan la mitad del ritmo del jugador.
 
 ### Cyberpsicosis
@@ -26,7 +26,8 @@ Mod de BepInEx 5 / Harmony que añade un efecto Sandevistan a ULTRAKILL: el mund
 ### Afterimages, cámara y HUD
 - Estela de afterimages con muestreo, vida, cantidad, separación, opacidad, brillo, curva de desvanecimiento, gradiente de cuatro colores, offset, rotación y escala manuales.
 - Filtro temporal de cámara, tinte ambiental del mundo, flash de activación y pulso de FOV opcional.
-- HUD compacto de energía con color de acento configurable.
+- Interferencia de glitch estilo Cyberpunk: Edgerunners (ruido, sacudida, frames de dropout) que crece al agotarse la energía y estalla al máximo justo antes de la muerte por cyberpsicosis: `Visuals.GlitchEffects` y `Visuals.GlitchStrength`.
+- Widget nativo **Sandevistan Energy** de Thorn con energía/cuenta atrás, estado activo/recarga/cyberpsicosis, posición movible, estilos y controles desde Thorn. El antiguo panel OnGUI fue eliminado.
 - Presets de calidad visual: baja, equilibrada y alta.
 
 ### Clash
@@ -77,7 +78,32 @@ Si Thorn Core está en otra ubicación:
   -ThornCoreDirectory "C:\ruta\a\BepInEx\plugins\end_4-Thorn_Core\Thorn_Core"
 ```
 
-Salida: `source/bin/Release/netstandard2.1/Sandevistan.dll`.
+Salida: `source/bin/Release/netstandard2.1/Sandevistan.dll`. `build.ps1` solo compila: no instala el plugin ni crea un ZIP.
+
+### Paquete Thunderstore fresco (Linux/WSL)
+
+```bash
+GAME_ROOT=/ruta/a/ULTRAKILL ./package.sh
+```
+
+`package.sh` valida los metadatos de 2.38.1, ejecuta `build.sh` con `INSTALL=0`, prepara los archivos requeridos y verifica `out/Sandevistan-2.38.1.zip`. Para empaquetar explícitamente una DLL ya existente, usa `BUILD=0 ./package.sh` (opcionalmente con `ASSEMBLY=/ruta/a/Sandevistan.dll`). No existe un modo `PACKAGE=0`.
+
+Estructura del ZIP:
+
+```text
+manifest.json
+icon.png
+README.md
+CHANGELOG.md
+THIRD_PARTY.md
+plugins/Sandevistan/Sandevistan.dll
+plugins/Sandevistan/sandevistan_start.wav
+plugins/Sandevistan/sandevistan_active.wav
+plugins/Sandevistan/sandevistan_end.wav
+plugins/Sandevistan/cyberpsichosis.wav
+```
+
+No se incluyen PDB, `.deps.json`, plantillas de configuración ni DLL propietarias de dependencias.
 
 ## Instalación
 
@@ -89,7 +115,22 @@ Salida: `source/bin/Release/netstandard2.1/Sandevistan.dll`.
 
 ## Configuración
 
-El archivo BepInEx es `BepInEx/config/com.example.ultrakill.sandevistan.cfg`. Las mismas entradas se exponen en Thorn y, opcionalmente, en Configgy. El GUID `com.example.ultrakill.sandevistan` se conserva a propósito para no romper configuraciones existentes.
+El GUID del plugin es `com.sadevgod.sandevistan` y su configuración runtime es `BepInEx/config/com.sadevgod.sandevistan.cfg`. Configgy puede exponer las 43 entradas BepInEx. Thorn expone **37 de 43**; las dos entradas de `Enemies` y las cuatro de `Cyberpsychosis` solo están disponibles mediante la configuración BepInEx y Configgy. Thorn también descubre automáticamente `SandevistanEnergyHudModule`, así que **Sandevistan Energy** puede activarse y configurarse desde el HUD/cliente Thorn. Las antiguas opciones `HUD.Enabled` y `HUD.AccentColor` fueron retiradas junto al panel; Thorn es el único indicador de energía.
+
+### Migrar una configuración existente
+
+Al iniciar, si la configuración nueva no existía, el plugin importa los valores legacy compatibles de `com.example.ultrakill.sandevistan.cfg`, conserva ese archivo antiguo y convierte el valor cuadrático anterior de `AfterimageScale` a la escala lineal. Si el archivo nuevo ya existe, la importación se omite y sus valores no se sobrescriben.
+
+Para una copia de seguridad o recuperación manual, copia el archivo antiguo **solo si el destino nuevo no existe**. Desde el directorio de ULTRAKILL en Linux:
+
+```bash
+if [ ! -e "BepInEx/config/com.sadevgod.sandevistan.cfg" ]; then
+  cp -- "BepInEx/config/com.example.ultrakill.sandevistan.cfg" \
+    "BepInEx/config/com.sadevgod.sandevistan.cfg"
+fi
+```
+
+Una copia manual evita la conversión automática del plugin. Convierte el valor antiguo con `nuevaEscala = escalaAntigua² / 9` (en particular, el antiguo `3` pasa a `1`). Si el archivo nuevo ya existe, compara ambos y fusiona los valores manualmente. Conserva el antiguo como copia de seguridad; no lo uses para reemplazar automáticamente el nuevo.
 
 | Sección | Clave | Default | Notas |
 |---|---|---|---|
@@ -108,9 +149,19 @@ El archivo BepInEx es `BepInEx/config/com.example.ultrakill.sandevistan.cfg`. La
 | Trail | `SampleInterval` | `0.03` | Segundos entre muestras |
 | Trail | `AfterimageLifetime` | `0.5` | Segundos por copia |
 | Trail | `AfterimageCount` | `40` | Copias simultáneas máximas |
-| Trail | `AfterimageScale` | `1` | 1 está calibrado; por encima crece cuadráticamente |
+| Trail | `AfterimageScale` | `1` | Lineal: 1 = tamaño del jugador, 2 = doble, 3 = triple |
 | Audio | `Volume` | `0.8` | Sonidos de activación, loop y desactivación |
 | Camera | `SandevistanFov` | `2` | Grados; 0 lo desactiva |
+| Visuals | `Enabled` | `true` | Efectos visuales maestros |
+| Visuals | `WorldEffects` | `true` | Pulsado ambiental del mundo |
+| Visuals | `TemporalFilterEnabled` | `true` | Filtro temporal de cámara |
+| Visuals | `TemporalFilterStrength` | `0.32` | Intensidad del filtro, 0–0.5 |
+| Visuals | `TemporalFilterColor` | `#3CE87C` | Tinte del filtro, `#RRGGBB` |
+| Visuals | `WorldAmbientColor` | `#0B2E1E` | Tinte ambiental del mundo |
+| Visuals | `ActivationFlashIntensity` | `0.55` | Flash de activación/desactivación, 0–1 |
+| Visuals | `ActivationFlashColor` | `#1FEFFF` | Color del flash, `#RRGGBB` |
+| Visuals | `GlitchEffects` | `true` | Glitch en pantalla estilo Edgerunners |
+| Visuals | `GlitchStrength` | `0.6` | Intensidad del glitch, 0–1; 0 lo desactiva |
 | Performance | `Quality` | `2` | 1 baja, 2 equilibrada, 3 alta |
 | Debug | `DebugLog` | `false` | Registro de diagnóstico |
 
@@ -125,16 +176,23 @@ Los colores aceptan `#RRGGBB`. Un valor inválido vuelve al color predeterminado
 
 ## Verificación
 
-Verificado:
-- `dotnet build` termina con 0 errores y 0 advertencias.
-- La DLL instalada se compara byte a byte con la salida de compilación.
-- Harness Harmony offline: `PlatformerMovement.Update`, `FixedUpdate`, `Spin` y `Slam` se parchean correctamente.
-- El escaneo de fuentes no contiene tipos del modelo dorsal retirado ni referencias al loader GLB.
+Verificado previamente en builds anteriores:
+- `dotnet build` terminó con 0 errores y 0 advertencias.
+- La DLL instalada se comparó byte a byte con la salida de compilación.
+- Harness Harmony offline: `PlatformerMovement.Update`, `FixedUpdate`, `Spin` y `Slam` se parchearon correctamente.
+- El escaneo de fuentes no contenía tipos del modelo dorsal retirado ni referencias al loader GLB.
 
-Pendiente de validación dentro del juego:
-- Alineación de afterimages, alineación del arma y escala de la estela.
+Verificado localmente para la integración actual de 2.38.1:
+- `./package.sh` completó una compilación fresca con **0 errores y 0 advertencias**.
+- `out/Sandevistan-2.38.1.zip` superó la validación de fuente/layout y contiene exactamente los 10 archivos requeridos, sin PDB, deps JSON, cfg ni ensamblados propietarios.
+- El transpiler selectivo de monedas pasó un harness Mono offline: `StartCheckingSpeed`, `ReflectRevolver` y `PiercingShotCheck` se reescribieron; `GetDeleted` y `TripleTime` quedaron intactos.
+
+No establecido para la integración actual de 2.38.1:
+- Pose de afterimages del jugador/enemigos, arma/accesorios y escala lineal 1×/2×/3×.
+- Temporización de ricochet de monedas y callbacks del beam en el reloj de armamento.
 - Ancho y posición de la estela enemiga en cada modelo.
-- Final natural del audio de cyberpsicosis y muerte.
+- Final natural del audio de cyberpsicosis y muerte con el clip recortado a 244.75 segundos.
+- Limpieza del loop de slide en todas sus rutas y valores/controles del overlay Thorn.
 - Gameplay y cámara de Clash.
 
 Compilar e instalar no demuestra el comportamiento en runtime. La lista anterior marca el límite actual de verificación.
@@ -148,7 +206,8 @@ reference/              Cómo aportar tus propios ensamblados del juego
 Scripts/                Scripts de diagnóstico opcionales
 source/                 Fuentes C# y Sandevistan.csproj
 build.sh                Build de Linux (e instalación opcional)
-build.ps1               Build de Windows
+build.ps1               Solo compilación en Windows
+package.sh              Build fresco y ZIP Thunderstore validado
 CHANGELOG.md            Historial de versiones
 THIRD_PARTY.md          Avisos de terceros
 ```

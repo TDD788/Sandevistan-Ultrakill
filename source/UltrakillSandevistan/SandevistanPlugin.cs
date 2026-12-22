@@ -13,19 +13,20 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.example.ultrakill.sandevistan", "Sandevistan", "2.37.1")]
+[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "2.38.1")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
 {
-	public const string PluginGuid = "com.example.ultrakill.sandevistan";
+	public const string PluginGuid = "com.sadevgod.sandevistan";
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "2.37.1";
+	public const string PluginVersion = "2.38.1";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;
+	private bool _configExistedAtStartup;
 
 	internal static float PlayerDeltaFactor = 0.95f;
 	internal static float PlayerFixedDeltaFactor = 0.95f;
@@ -97,6 +98,32 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	internal static bool IsCyberpsychosis => _instance != null && _instance._cyberpsychosisActive;
 
+	internal static bool TryGetEnergyHudState(
+		out float remaining,
+		out float capacity,
+		out bool active,
+		out bool cyberpsychosis)
+	{
+		remaining = 0f;
+		capacity = 1f;
+		active = false;
+		cyberpsychosis = false;
+		if (_instance == null)
+		{
+			return false;
+		}
+
+		cyberpsychosis = _instance._cyberpsychosisActive;
+		capacity = cyberpsychosis
+			? _instance._cyberpsychosisClip != null
+				? Mathf.Max(1f, _instance._cyberpsychosisClip.length)
+				: Mathf.Clamp(_instance._cyberpsychosisDuration.Value, 1f, 600f)
+			: Mathf.Clamp(_instance._maxEnergySeconds.Value, 1f, 60f);
+		remaining = Mathf.Clamp(_instance._energyRemaining, 0f, capacity);
+		active = IsActive;
+		return true;
+	}
+
 	internal static float EnemyPlayerClockMultiplier => IsCyberpsychosis ? 0.5f : 1f;
 
 	internal static float EnemySpawnChance => _instance != null
@@ -155,7 +182,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private ConfigEntry<bool> _temporalFilterEnabled;
 
-	private ConfigEntry<bool> _hudEnabled;
 
 	private ConfigEntry<bool> _enemySandevistanEnabled;
 	private ConfigEntry<float> _enemySandevistanChance;
@@ -206,12 +232,15 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private ConfigEntry<string> _temporalFilterColor;
 	private ConfigEntry<string> _worldAmbientColor;
 	private ConfigEntry<string> _activationFlashColor;
-	private ConfigEntry<string> _hudAccentColor;
+
+	private ConfigEntry<bool> _glitchEnabled;
+
+	private ConfigEntry<float> _glitchStrength;
 
 	private Color _temporalFilterTint = new Color(0.08f, 0.68f, 1f, 1f);
 	private Color _worldAmbientTint = new Color(0.015f, 0.1f, 0.17f, 1f);
 	private Color _activationFlashTint = new Color(0.12f, 0.95f, 1f, 1f);
-	private Color _hudAccentTint = new Color(0.2f, 0.98f, 1f, 1f);
+	private static readonly Color ActivationAccentTint = new Color(0.2f, 0.98f, 1f, 1f);
 
 	private GameObject _player;
 
@@ -276,7 +305,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private Camera _temporalFilterCamera;
 	private TemporalCameraFilter _temporalCameraFilter;
 	private bool _ownsTemporalCameraFilter;
-	private GUIStyle _hudTitleStyle;
+	private Camera _glitchFilterCamera;
+	private GlitchCameraFilter _glitchCameraFilter;
+	private bool _ownsGlitchFilter;
+	private float _glitchDeathFlashUntil;
 	private GUIStyle _hudTextStyle;
 	private GUIStyle _activationStyle;
 
@@ -409,6 +441,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private void Awake()
 	{
 		_instance = this;
+		_configExistedAtStartup = File.Exists(Config.ConfigFilePath);
 		_toggleKey = Config.Bind<KeyCode>("Controls", "ToggleKey", KeyCode.Y,
 			"Activation key. This entry is available in Configgy and BepInEx configuration tools.");
 		_targetTimeScale = Config.Bind<float>("Time", "EnemyWorldRatio", 0.01f,
@@ -420,7 +453,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_afterimagesEnabled = Config.Bind<bool>("Trail", "Enabled", true, "Enable the player afterimage trail.");
 		_worldEffectsEnabled = Config.Bind<bool>("Visuals", "WorldEffects", true, "Enable the subtle ambient color pulse.");
 		_temporalFilterEnabled = Config.Bind<bool>("Visuals", "TemporalFilterEnabled", true, "Enable the camera-space temporal perception filter.");
-		_hudEnabled = Config.Bind<bool>("HUD", "Enabled", true, "Show the compact Sandevistan energy indicator.");
 		_enemySandevistanEnabled = Config.Bind<bool>("Enemies", "SandevistanEnabled", true,
 			"Allow enemies permanently designated at spawn to use their own Sandevistan while the player's is active.");
 		_enemySandevistanChance = Config.Bind<float>("Enemies", "SandevistanChance", 0.10f,
@@ -464,7 +496,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_ghostRoll = Config.Bind<float>("Trail", "AfterimageRoll", 0f,
 			new ConfigDescription("Manual roll rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
 		_ghostScale = Config.Bind<float>("Trail", "AfterimageScale", 1f,
-			new ConfigDescription("Visual afterimage scale. 1 is calibrated; values above 1 expand quadratically.", new AcceptableValueRange<float>(0.1f, 3f)));
+			new ConfigDescription("Visual afterimage scale. 1 matches the player; 2 is double size and 3 is triple size.", new AcceptableValueRange<float>(0.1f, 3f)));
 		_trailColor1 = Config.Bind<string>("Trail", "Color1", "#FFF45E", "First afterimage gradient color (hex, Edgerunners yellow).");
 		_trailColor2 = Config.Bind<string>("Trail", "Color2", "#3DFF6E", "Second afterimage gradient color (hex, Edgerunners green).");
 		_trailColor3 = Config.Bind<string>("Trail", "Color3", "#17C8FF", "Third afterimage gradient color (hex, Edgerunners cyan).");
@@ -484,13 +516,16 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_temporalFilterColor = Config.Bind<string>("Visuals", "TemporalFilterColor", "#3CE87C", "Camera filter tint (hex, Edgerunners green).");
 		_worldAmbientColor = Config.Bind<string>("Visuals", "WorldAmbientColor", "#0B2E1E", "Ambient world tint (hex, Edgerunners dark green).");
 		_activationFlashColor = Config.Bind<string>("Visuals", "ActivationFlashColor", "#1FEFFF", "Activation/deactivation flash color (hex).");
-		_hudAccentColor = Config.Bind<string>("HUD", "AccentColor", "#33E8FF", "Main Sandevistan HUD accent color (hex).");
+		_glitchEnabled = Config.Bind<bool>("Visuals", "GlitchEffects", true,
+			"Enable the Cyberpunk-style screen glitch while Sandevistan is active.");
+		_glitchStrength = Config.Bind<float>("Visuals", "GlitchStrength", 0.6f,
+			new ConfigDescription("Intensity of the screen-glitch interference. Ramps up as energy runs out and peaks before cyberpsychosis death. 0 disables it.", new AcceptableValueRange<float>(0f, 1f)));
+		MigrateLegacyConfig();
 
-		TrackConfigEntry("VisualsEnabled", _visualsEnabled);
-		TrackConfigEntry("AfterimagesEnabled", _afterimagesEnabled);
+		TrackConfigEntry("VisualsEnabled", _visualsEnabled, ApplyVisualSettings);
+		TrackConfigEntry("AfterimagesEnabled", _afterimagesEnabled, ApplyVisualSettings);
 		TrackConfigEntry("WorldEffectsEnabled", _worldEffectsEnabled);
 		TrackConfigEntry("TemporalFilterEnabled", _temporalFilterEnabled);
-		TrackConfigEntry("HudEnabled", _hudEnabled);
 		TrackConfigEntry("ToggleKey", _toggleKey);
 		TrackConfigEntry("EnemyWorldRatio", _targetTimeScale);
 		TrackConfigEntry("PlayerSpeedRatio", _playerSpeedFactor);
@@ -502,20 +537,20 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("CyberpsychosisDurationSeconds", _cyberpsychosisDuration);
 		TrackConfigEntry("CapacitySeconds", _maxEnergySeconds);
 		TrackConfigEntry("RechargeSeconds", _rechargeSeconds);
-		TrackConfigEntry("SampleInterval", _trailInterval);
-		TrackConfigEntry("AfterimageLifetime", _fadeDuration);
-		TrackConfigEntry("AfterimageCount", _maxGhosts);
-		TrackConfigEntry("AfterimageSpacing", _ghostSpacing);
-		TrackConfigEntry("AfterimageOpacity", _ghostOpacity);
-		TrackConfigEntry("TrailIntensity", _ghostIntensity);
-		TrackConfigEntry("FadeExponent", _ghostFadeExponent);
-		TrackConfigEntry("AfterimageOffsetX", _ghostOffsetX);
-		TrackConfigEntry("AfterimageOffsetY", _ghostOffsetY);
-		TrackConfigEntry("AfterimageOffsetZ", _ghostOffsetZ);
-		TrackConfigEntry("AfterimagePitch", _ghostPitch);
-		TrackConfigEntry("AfterimageYaw", _ghostYaw);
-		TrackConfigEntry("AfterimageRoll", _ghostRoll);
-		TrackConfigEntry("AfterimageScale", _ghostScale);
+		TrackConfigEntry("SampleInterval", _trailInterval, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageLifetime", _fadeDuration, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageCount", _maxGhosts, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageSpacing", _ghostSpacing, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageOpacity", _ghostOpacity, ApplyVisualSettings);
+		TrackConfigEntry("TrailIntensity", _ghostIntensity, ApplyVisualSettings);
+		TrackConfigEntry("FadeExponent", _ghostFadeExponent, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageOffsetX", _ghostOffsetX, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageOffsetY", _ghostOffsetY, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageOffsetZ", _ghostOffsetZ, ApplyVisualSettings);
+		TrackConfigEntry("AfterimagePitch", _ghostPitch, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageYaw", _ghostYaw, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageRoll", _ghostRoll, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageScale", _ghostScale, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor1", _trailColor1, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor2", _trailColor2, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor3", _trailColor3, ApplyVisualSettings);
@@ -523,13 +558,14 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("SfxVolume", _sfxVolume, ApplyAudioSettings);
 		TrackConfigEntry("ActivationFlashIntensity", _activationFlashIntensity);
 		TrackConfigEntry("CameraFov", _cameraFovIntensity);
-		TrackConfigEntry("VisualQuality", _visualQuality);
+		TrackConfigEntry("VisualQuality", _visualQuality, ApplyVisualSettings);
 		TrackConfigEntry("TemporalFilterStrength", _temporalFilterStrength);
 		TrackConfigEntry("CameraClearance", _cameraClearance);
 		TrackConfigEntry("TemporalFilterColor", _temporalFilterColor, ApplyVisualSettings);
 		TrackConfigEntry("WorldAmbientColor", _worldAmbientColor, ApplyVisualSettings);
 		TrackConfigEntry("ActivationFlashColor", _activationFlashColor, ApplyVisualSettings);
-		TrackConfigEntry("HudAccentColor", _hudAccentColor, ApplyVisualSettings);
+		TrackConfigEntry("GlitchEffects", _glitchEnabled);
+		TrackConfigEntry("GlitchStrength", _glitchStrength, ApplyVisualSettings);
 		TrackConfigEntry("DebugLog", _debugLog);
 		ApplyPhysicsSettings();
 		ApplyVisualSettings();
@@ -550,6 +586,63 @@ public class SandevistanPlugin : BaseUnityPlugin
 		Logger.LogInfo((object)("Sandevistan " + PluginVersion + " loaded with native world physics, isolated player velocity, and movement-mod compatibility safeguards."));
 	}
 
+
+	private void MigrateLegacyConfig()
+	{
+		if (_configExistedAtStartup)
+		{
+			return;
+		}
+		string configDirectory = Path.GetDirectoryName(Config.ConfigFilePath);
+		string legacyPath = Path.Combine(configDirectory, "com.example.ultrakill.sandevistan.cfg");
+		if (!File.Exists(legacyPath))
+		{
+			return;
+		}
+
+		bool saveOnConfigSet = Config.SaveOnConfigSet;
+		try
+		{
+			Config.SaveOnConfigSet = false;
+			ConfigFile legacy = new ConfigFile(legacyPath, false);
+			Dictionary<ConfigDefinition, ConfigEntryBase> legacyEntries = new Dictionary<ConfigDefinition, ConfigEntryBase>();
+			foreach (ConfigEntryBase entry in ((IDictionary<ConfigDefinition, ConfigEntryBase>)legacy).Values)
+			{
+				legacyEntries[entry.Definition] = entry;
+			}
+			int migrated = 0;
+			foreach (KeyValuePair<ConfigDefinition, ConfigEntryBase> pair in Config)
+			{
+				if (legacyEntries.TryGetValue(pair.Key, out ConfigEntryBase oldEntry) &&
+					oldEntry.SettingType == pair.Value.SettingType)
+				{
+					pair.Value.BoxedValue = oldEntry.BoxedValue;
+					migrated++;
+				}
+			}
+
+			// The previous quadratic scale made 3 the practical player-sized value.
+			// Convert it to the new linear semantics instead of turning it into 3x.
+			ConfigDefinition scaleDefinition = new ConfigDefinition("Trail", "AfterimageScale");
+			if (legacyEntries.TryGetValue(scaleDefinition, out ConfigEntryBase legacyScale) &&
+				legacyScale.BoxedValue is float)
+			{
+				float oldScale = (float)legacyScale.BoxedValue;
+				_ghostScale.Value = Mathf.Clamp(oldScale * oldScale / 9f, 0.1f, 3f);
+			}
+			Config.Save();
+			Logger.LogInfo("Migrated " + migrated + " settings from " + legacyPath +
+				"; the legacy file was preserved and AfterimageScale uses linear sizing.");
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not migrate the legacy Sandevistan configuration: " + exception.Message);
+		}
+		finally
+		{
+			Config.SaveOnConfigSet = saveOnConfigSet;
+		}
+	}
 
 	private void TrackConfigEntry<T>(string key, ConfigEntry<T> entry, Action onChanged = null)
 	{
@@ -575,7 +668,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"AfterimagesEnabled" => plugin._afterimagesEnabled.Value,
 			"WorldEffectsEnabled" => plugin._worldEffectsEnabled.Value,
 			"TemporalFilterEnabled" => plugin._temporalFilterEnabled.Value,
-			"HudEnabled" => plugin._hudEnabled.Value,
 			"EnemyWorldRatio" => plugin._targetTimeScale.Value,
 			"PlayerSpeedRatio" => plugin._playerSpeedFactor.Value,
 			"EnemySandevistanEnabled" => plugin._enemySandevistanEnabled.Value,
@@ -613,7 +705,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"TemporalFilterColor" => plugin._temporalFilterColor.Value,
 			"WorldAmbientColor" => plugin._worldAmbientColor.Value,
 			"ActivationFlashColor" => plugin._activationFlashColor.Value,
-			"HudAccentColor" => plugin._hudAccentColor.Value,
+			"GlitchEffects" => plugin._glitchEnabled.Value,
+			"GlitchStrength" => plugin._glitchStrength.Value,
 			"DebugLog" => plugin._debugLog.Value,
 			_ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown Sandevistan setting.")
 		};
@@ -634,7 +727,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "AfterimagesEnabled": plugin._afterimagesEnabled.Value = Convert.ToBoolean(value); break;
 			case "WorldEffectsEnabled": plugin._worldEffectsEnabled.Value = Convert.ToBoolean(value); break;
 			case "TemporalFilterEnabled": plugin._temporalFilterEnabled.Value = Convert.ToBoolean(value); break;
-			case "HudEnabled": plugin._hudEnabled.Value = Convert.ToBoolean(value); break;
 			case "EnemyWorldRatio": plugin._targetTimeScale.Value = Convert.ToSingle(value); break;
 			case "PlayerSpeedRatio": plugin._playerSpeedFactor.Value = Convert.ToSingle(value); break;
 			case "EnemySandevistanEnabled": plugin._enemySandevistanEnabled.Value = Convert.ToBoolean(value); break;
@@ -672,7 +764,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "TemporalFilterColor": plugin._temporalFilterColor.Value = value is Color colorTemporalFilterColor ? "#" + ColorUtility.ToHtmlStringRGB(colorTemporalFilterColor) : Convert.ToString(value); break;
 			case "WorldAmbientColor": plugin._worldAmbientColor.Value = value is Color colorWorldAmbientColor ? "#" + ColorUtility.ToHtmlStringRGB(colorWorldAmbientColor) : Convert.ToString(value); break;
 			case "ActivationFlashColor": plugin._activationFlashColor.Value = value is Color colorActivationFlashColor ? "#" + ColorUtility.ToHtmlStringRGB(colorActivationFlashColor) : Convert.ToString(value); break;
-			case "HudAccentColor": plugin._hudAccentColor.Value = value is Color colorHudAccentColor ? "#" + ColorUtility.ToHtmlStringRGB(colorHudAccentColor) : Convert.ToString(value); break;
+			case "GlitchEffects": plugin._glitchEnabled.Value = Convert.ToBoolean(value); break;
+			case "GlitchStrength": plugin._glitchStrength.Value = Convert.ToSingle(value); break;
 			case "DebugLog": plugin._debugLog.Value = Convert.ToBoolean(value); break;
 			default: throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown Sandevistan setting.");
 		}
@@ -699,10 +792,31 @@ public class SandevistanPlugin : BaseUnityPlugin
 		Palette[1] = ParseColor(_trailColor2.Value, new Color(0.24f, 1f, 0.43f, 1f));
 		Palette[2] = ParseColor(_trailColor3.Value, new Color(0.09f, 0.78f, 1f, 1f));
 		Palette[3] = ParseColor(_trailColor4.Value, new Color(0.71f, 0.29f, 1f, 1f));
+		SandevistanEnemyAfterimage.Configure(new SandevistanTrailSettings
+		{
+			Enabled = _visualsEnabled.Value && _afterimagesEnabled.Value,
+			SampleInterval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f),
+			Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 1.5f),
+			SnapshotCount = Mathf.Clamp(_maxGhosts.Value, 1, 96),
+			Spacing = Mathf.Clamp(_ghostSpacing.Value, 0.05f, 2f),
+			Opacity = Mathf.Clamp01(_ghostOpacity.Value),
+			Intensity = Mathf.Clamp(_ghostIntensity.Value, 0.5f, 3f),
+			FadeExponent = Mathf.Clamp(_ghostFadeExponent.Value, 0.5f, 4f),
+			Scale = Mathf.Clamp(_ghostScale.Value, 0.1f, 3f),
+			Offset = new Vector3(
+				Mathf.Clamp(_ghostOffsetX.Value, -5f, 5f),
+				Mathf.Clamp(_ghostOffsetY.Value, -5f, 5f),
+				Mathf.Clamp(_ghostOffsetZ.Value, -5f, 5f)),
+			Rotation = Quaternion.Euler(
+				Mathf.Clamp(_ghostPitch.Value, -180f, 180f),
+				Mathf.Clamp(_ghostYaw.Value, -180f, 180f),
+				Mathf.Clamp(_ghostRoll.Value, -180f, 180f)),
+			Quality = Mathf.Clamp(_visualQuality.Value, 1, 3),
+			Colors = (Color[])Palette.Clone()
+		});
 		_temporalFilterTint = ParseColor(_temporalFilterColor.Value, new Color(0.24f, 0.91f, 0.49f, 1f));
 		_worldAmbientTint = ParseColor(_worldAmbientColor.Value, new Color(0.04f, 0.18f, 0.12f, 1f));
 		_activationFlashTint = ParseColor(_activationFlashColor.Value, new Color(0.12f, 0.95f, 1f, 1f));
-		_hudAccentTint = ParseColor(_hudAccentColor.Value, new Color(0.2f, 0.98f, 1f, 1f));
 		if (_temporalCameraFilter != null)
 		{
 			_temporalCameraFilter.SetTint(_temporalFilterTint);
@@ -716,6 +830,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void OnDestroy()
 	{
+		Patches.CancelAllPendingPlayerInvokes();
 		SceneManager.sceneLoaded -= OnSceneLoaded;
 		StopForShutdown();
 		if (_harmony != null)
@@ -727,6 +842,13 @@ public class SandevistanPlugin : BaseUnityPlugin
 		if (_ownsTemporalCameraFilter && _temporalCameraFilter != null)
 		{
 			UnityEngine.Object.Destroy(_temporalCameraFilter);
+		}
+		if (_ownsGlitchFilter && _glitchCameraFilter != null)
+		{
+			UnityEngine.Object.Destroy(_glitchCameraFilter);
+			_glitchCameraFilter = null;
+			_glitchFilterCamera = null;
+			_ownsGlitchFilter = false;
 		}
 		DestroyAudioClips();
 		if (_instance == this)
@@ -750,6 +872,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			_temporalCameraFilter.Configure(false, 0f, 0f);
 		}
+		if (_glitchCameraFilter != null)
+		{
+			_glitchCameraFilter.Configure(false, 0f);
+		}
 		if (_ownsTemporalCameraFilter && _temporalCameraFilter != null)
 		{
 			UnityEngine.Object.Destroy(_temporalCameraFilter);
@@ -757,10 +883,18 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_temporalFilterCamera = null;
 			_ownsTemporalCameraFilter = false;
 		}
+		if (_ownsGlitchFilter && _glitchCameraFilter != null)
+		{
+			UnityEngine.Object.Destroy(_glitchCameraFilter);
+			_glitchCameraFilter = null;
+			_glitchFilterCamera = null;
+			_ownsGlitchFilter = false;
+		}
 	}
 
 	private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
+		Patches.CancelAllPendingPlayerInvokes();
 		if (IsActive)
 		{
 			StopForSceneChange(mode == LoadSceneMode.Single);
@@ -790,6 +924,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_cyberpsychosisAudioStarted = false;
 		SandevistanEnemyBoost.ClearAll();
 		SandevistanPlayerVelocityScaler.Restore();
+		RecycleActiveGhosts();
 		RestorePlayerAnimatorTiming();
 		if (_activeAudio != null)
 		{
@@ -815,6 +950,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			_temporalCameraFilter.Configure(false, 0f, 0f);
 		}
+		if (_glitchCameraFilter != null)
+		{
+			_glitchCameraFilter.Configure(false, 0f);
+		}
 	}
 
 	private void Update()
@@ -837,7 +976,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_nextPatchRetryTime = Time.unscaledTime + 1f;
 			TryPatchPlayerClasses();
 		}
-		if ((_hudEnabled.Value || IsActive) &&
+		if (IsActive &&
 			((Object)(object)_player == (Object)null || !_player.activeInHierarchy || PlayerActorNeedsRefresh()))
 		{
 			EnsurePlayer();
@@ -933,7 +1072,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private void OnGUI()
 	{
 		DrawActivationPulse();
-		DrawSandevistanHud();
+		EnsureHudStyles();
+		DrawActivationBanner();
 	}
 
 	private void UpdateTemporalCameraFilter()
@@ -978,6 +1118,69 @@ public class SandevistanPlugin : BaseUnityPlugin
 			true,
 			Mathf.Clamp(_temporalFilterStrength.Value, 0f, 0.5f),
 			Time.unscaledTime - _activationStartedAt);
+	}
+
+	// Interferencia de pantalla tipo Edgerunners: ruido + sacudida mientras
+	// Sandevistan está activo, rampa en el momento peak (energía por agotarse)
+	// y flash máximo justo antes de la muerte por cyberpsychosis.
+	private void UpdateGlitchEffect()
+	{
+		bool visuals = _visualsEnabled.Value && _glitchEnabled.Value &&
+			_glitchStrength.Value > 0f;
+		if (!IsActive || !visuals)
+		{
+			if (_glitchCameraFilter != null)
+			{
+				_glitchCameraFilter.Configure(false, 0f);
+			}
+			return;
+		}
+
+		Camera camera = ResolvePlayerCamera();
+		if (camera == null)
+		{
+			if (_glitchCameraFilter != null)
+			{
+				_glitchCameraFilter.Configure(false, 0f);
+			}
+			return;
+		}
+
+		if (camera != _glitchFilterCamera || _glitchCameraFilter == null)
+		{
+			if (_ownsGlitchFilter && _glitchCameraFilter != null)
+			{
+				UnityEngine.Object.Destroy(_glitchCameraFilter);
+			}
+			_glitchFilterCamera = camera;
+			_glitchCameraFilter = camera.GetComponent<GlitchCameraFilter>();
+			_ownsGlitchFilter = false;
+			if (_glitchCameraFilter == null)
+			{
+				_glitchCameraFilter = camera.gameObject.AddComponent<GlitchCameraFilter>();
+				_ownsGlitchFilter = true;
+			}
+		}
+
+		float maxEnergy = _cyberpsychosisActive && _cyberpsychosisClip != null
+			? _cyberpsychosisClip.length
+			: Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
+		float energyRatio = Mathf.Clamp01(_energyRemaining / maxEnergy);
+
+		float strength = Mathf.Clamp01(_glitchStrength.Value);
+		float baseNoise = 0.14f * strength;
+		float peakRamp = energyRatio < 0.4f
+			? Mathf.Clamp01((0.4f - energyRatio) / 0.4f)
+			: 0f;
+		float psychoFloor = _cyberpsychosisActive ? 0.3f * strength : 0f;
+
+		float intensity = Mathf.Clamp01(baseNoise + peakRamp * strength * 0.85f + psychoFloor);
+		if (Time.unscaledTime < _glitchDeathFlashUntil)
+		{
+			intensity = 1f; // pico justo antes de la muerte por cyberpsychosis
+		}
+
+		_glitchCameraFilter.Configure(true, intensity);
 	}
 
 	private void DrawActivationPulse()
@@ -1032,59 +1235,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 		GUI.color = previousColor;
 	}
 
-	private void DrawSandevistanHud()
-	{
-		if (!_hudEnabled.Value || (Object)(object)_player == (Object)null)
-		{
-			return;
-		}
-
-		EnsureHudStyles();
-		float maxEnergy = Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
-		float energyFraction = Mathf.Clamp01(_energyRemaining / maxEnergy);
-		float width = Mathf.Min(260f, Screen.width - 28f);
-		float x = Screen.width - width - 14f;
-		Rect panel = new Rect(x, 18f, width, 70f);
-		Color activeColor = IsActive ? _hudAccentTint : Color.Lerp(_hudAccentTint, Color.white, 0.28f);
-		DrawHudRect(panel, new Color(0.012f, 0.025f, 0.045f, 0.88f));
-		DrawHudRect(new Rect(x, panel.y, width, 2f), activeColor);
-		DrawHudRect(new Rect(x, panel.yMax - 2f, width, 2f), new Color(activeColor.r, activeColor.g, activeColor.b, 0.65f));
-		DrawHudRect(new Rect(x, panel.y, 3f, 14f), activeColor);
-		DrawHudRect(new Rect(panel.xMax - 3f, panel.yMax - 14f, 3f, 14f), activeColor);
-
-		string state = IsActive ? "CHRONO LINK // ENGAGED" : energyFraction >= 0.999f ? "CHRONO LINK // READY" : "CHRONO LINK // RECHARGING";
-		DrawHudText(new Rect(x + 12f, 24f, width - 24f, 19f), state, _hudTitleStyle, activeColor);
-		float worldScale = Mathf.Clamp(_targetTimeScale.Value, _playerPatched ? 0.01f : 0.55f, 0.9f);
-		string status = "WORLD " + Mathf.RoundToInt(worldScale * 100f) + "%   //   ENERGY " + Mathf.CeilToInt(_energyRemaining * 10f) / 10f + "s";
-		DrawHudText(new Rect(x + 12f, 44f, width - 24f, 16f), status, _hudTextStyle, new Color(0.68f, 0.84f, 0.92f, 1f));
-
-		const int segmentCount = 14;
-		float gap = 3f;
-		float totalWidth = width - 24f;
-		float segmentWidth = (totalWidth - gap * (segmentCount - 1)) / segmentCount;
-		int litSegments = Mathf.CeilToInt(energyFraction * segmentCount);
-		for (int i = 0; i < segmentCount; i++)
-		{
-			Color segmentColor = i < litSegments
-				? (energyFraction < 0.2f ? new Color(1f, 0.18f, 0.48f, 0.95f) : activeColor)
-				: new Color(0.12f, 0.22f, 0.29f, 0.8f);
-			DrawHudRect(new Rect(x + 12f + i * (segmentWidth + gap), 67f, segmentWidth, 5f), segmentColor);
-		}
-
-		DrawActivationBanner();
-	}
-
 	private void EnsureHudStyles()
 	{
-		if (_hudTitleStyle == null)
-		{
-			_hudTitleStyle = new GUIStyle(GUI.skin.label)
-			{
-				fontSize = 13,
-				fontStyle = FontStyle.Bold,
-				alignment = TextAnchor.MiddleLeft
-			};
-		}
 		if (_hudTextStyle == null)
 		{
 			_hudTextStyle = new GUIStyle(GUI.skin.label)
@@ -1121,7 +1273,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		float fade = 1f - Mathf.Clamp01(age / 0.85f);
 		float width = Mathf.Min(390f, Screen.width - 32f);
 		Rect banner = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.16f, width, 48f);
-		Color accent = new Color(_hudAccentTint.r, _hudAccentTint.g, _hudAccentTint.b, fade);
+		Color accent = new Color(ActivationAccentTint.r, ActivationAccentTint.g, ActivationAccentTint.b, fade);
 		DrawHudRect(banner, new Color(0.008f, 0.018f, 0.04f, fade * 0.82f));
 		DrawHudRect(new Rect(banner.x, banner.y, width, 2f), accent);
 		DrawHudRect(new Rect(banner.x + 16f, banner.yMax - 2f, width - 32f, 2f), new Color(1f, 0.12f, 0.48f, fade * 0.8f));
@@ -1148,6 +1300,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private void LateUpdate()
 	{
 		UpdateTemporalCameraFilter();
+		UpdateGlitchEffect();
 		if (!IsActive)
 		{
 			RestoreCameraFov();
@@ -1317,14 +1470,16 @@ public class SandevistanPlugin : BaseUnityPlugin
 				PlaySfx(_startClip);
 			}
 			StartActiveLoop();
-			Logger.LogInfo("Sandevistan ON (native physics; player velocity isolated) timeScale=" + Time.timeScale.ToString("0.00000") + " fixedDelta=" + Time.fixedDeltaTime.ToString("0.00000") + " stepsPerSecond=" + Mathf.RoundToInt(1f / Mathf.Max(Time.fixedDeltaTime, 0.000001f)));
+			Logger.LogInfo("Sandevistan ON (native physics; player velocity isolated) timeScale=" + Time.timeScale.ToString("0.00000") + " fixedDelta=" + Time.fixedDeltaTime.ToString("0.00000") + " physicsStepsPerRealSecond=" + Mathf.RoundToInt(1f / Mathf.Max(_origFixedDelta, 0.000001f)));
 		}
 		else
 		{
 			bool keepPause = Time.timeScale <= TimeEpsilon;
 			CaptureExternalTimeSettings();
 			RebasePlayerWeaponTimeSinceFields();
+			SlideAudioCleanupPatch.Cleanup(_player != null ? _player.GetComponent<NewMovement>() : null);
 			IsActive = false;
+			RecycleActiveGhosts();
 			SandevistanPlayerVelocityScaler.Restore();
 			RestorePlayerAnimatorTiming();
 			RestoreGhostSkinStates();
@@ -1339,6 +1494,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_deactivationStartedAt = Time.unscaledTime;
 			RestoreCameraFov();
 			RestoreWorldColorShift();
+			if (_glitchCameraFilter != null)
+			{
+				_glitchCameraFilter.Configure(false, 0f);
+			}
 			if (playSound)
 			{
 				PlaySfx(_endClip);
@@ -1353,7 +1512,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void RebasePlayerWeaponTimeSinceFields()
 	{
-		if (!IsActive)
+		if (!IsActive || _player == null)
 		{
 			return;
 		}
@@ -1365,29 +1524,29 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 
 		int rebased = 0;
-		foreach (string typeName in PlayerWeaponTypeNames)
+		// Weapons belong to the local player hierarchy. The old implementation
+		// searched every active and inactive object in the scene once per weapon
+		// type, which caused a visible hitch when Sandevistan was deactivated.
+		MonoBehaviour[] components = _player.GetComponentsInChildren<MonoBehaviour>(true);
+		foreach (MonoBehaviour component in components)
 		{
-			Type weaponType = AccessTools.TypeByName(typeName);
-			if (weaponType == null)
+			if (component == null || Array.IndexOf(PlayerWeaponTypeNames, component.GetType().Name) < 0)
 			{
 				continue;
 			}
-			foreach (Object weapon in Object.FindObjectsOfType(weaponType, true))
+			for (Type current = component.GetType(); current != null && current != typeof(MonoBehaviour); current = current.BaseType)
 			{
-				for (Type current = weaponType; current != null && current != typeof(MonoBehaviour); current = current.BaseType)
+				foreach (FieldInfo field in current.GetFields(
+					BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
 				{
-					foreach (FieldInfo field in current.GetFields(
-						BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+					if (field.FieldType != typeof(TimeSince))
 					{
-						if (field.FieldType != typeof(TimeSince))
-						{
-							continue;
-						}
-						TimeSince value = (TimeSince)field.GetValue(weapon);
-						value.time += worldOffset;
-						field.SetValue(weapon, value);
-						rebased++;
+						continue;
 					}
+					TimeSince value = (TimeSince)field.GetValue(component);
+					value.time += worldOffset;
+					field.SetValue(component, value);
+					rebased++;
 				}
 			}
 		}
@@ -1425,6 +1584,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void TriggerCyberpsychosisDeath()
 	{
+		_glitchDeathFlashUntil = Time.unscaledTime + 0.3f;
 		Logger.LogWarning("Cyberpsychosis ended: the player dies. elapsed=" +
 			(Time.unscaledTime - _activationStartedAt).ToString("0.000") +
 			" audioSamples=" + (_activeAudio != null ? _activeAudio.timeSamples : -1) +
@@ -2133,6 +2293,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 
 		TryPatchTimestopperTimeProvider();
+		SlideAudioCleanupPatch.Install(_harmony, movementType);
 
 		MethodInfo[] movementMethods = movementType.GetMethods(
 			BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -2179,6 +2340,24 @@ public class SandevistanPlugin : BaseUnityPlugin
 		PatchKnownPlayerPhysicsTypes(gameAssembly);
 		TryPatchNewMovementValues();
 		PatchPlayerWeaponClasses(gameAssembly, skipExternalTranspilers: false);
+		try
+		{
+			int coinMethods = CoinInteractionPatch.Install(_harmony);
+			if (coinMethods > 0)
+			{
+				Logger.LogInfo("Coin interaction timing installed on " + coinMethods +
+					" methods; " + CoinInteractionPatch.RewrittenCallbacks +
+					" delayed callbacks use the armament clock.");
+			}
+			else
+			{
+				Logger.LogWarning("Coin interaction callbacks were not found; ricochet delays remain on the world clock.");
+			}
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Could not install coin interaction timing: " + exception.Message);
+		}
 		PatchPlatformerClasses(gameAssembly);
 		PatchHookArm(gameAssembly);
 		PatchPlayerFeedbackClasses(gameAssembly);
@@ -2721,6 +2900,12 @@ public class SandevistanPlugin : BaseUnityPlugin
 					bool animatorFeedsRigidbody =
 						(type.Name == "ZombieMelee" && method.Name == "Update") ||
 						(type.Name == "Guttertank" && method.Name == "FixedUpdate") ||
+						(type.Name == "Gutterman" && method.Name == "FixedUpdate") ||
+						(type.Name == "Ferryman" && method.Name == "Update") ||
+						(type.Name == "Mannequin" && method.Name == "FixedUpdate") ||
+						(type.Name == "Mindflayer" && method.Name == "FixedUpdate") ||
+						(type.Name == "Minotaur" &&
+							(method.Name == "Update" || method.Name == "FixedUpdate")) ||
 						(type.Name == "ZombieProjectiles" &&
 							(method.Name == "FixedUpdate" || method.Name == "LateUpdate"));
 					HarmonyMethod transpiler = new HarmonyMethod(typeof(Patches).GetMethod(animatorFeedsRigidbody
@@ -3194,13 +3379,13 @@ public class SandevistanPlugin : BaseUnityPlugin
 			part.SnapshotTransform.localRotation = inverseBaseRotation *
 				part.SourceTransform.rotation;
 			part.SnapshotTransform.localScale = part.SourceSkinnedRenderer != null
-				? Vector3.one
+				? part.SourceTransform.parent != null ? part.SourceTransform.parent.lossyScale : Vector3.one
 				: part.SourceTransform.lossyScale;
 			part.CapturedVisible = part.SourceRenderer.enabled && part.SourceRenderer.gameObject.activeInHierarchy;
 			part.SnapshotRenderer.enabled = part.CapturedVisible;
 			if (part.CapturedVisible && part.SourceSkinnedRenderer != null)
 			{
-				// Bake nested weapon scales into the snapshot; the clone uses unit scale.
+				// BakeMesh includes the renderer's own scale; the clone restores its parent's world scale.
 				part.SourceSkinnedRenderer.BakeMesh(part.BakedMesh, useScale: true);
 				part.BakedMesh.RecalculateBounds();
 			}
@@ -3218,14 +3403,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 					" lossyScale=" + part.SourceTransform.lossyScale.ToString("0.000"));
 			}
 		}
-		// Calibrated against V1: a user-facing value of 1 reproduces the former
-		// visual size at 0.3206244, while remaining a relative scale control.
-		const float V1ReferenceScale = 0.3206244f;
+		// Scale is linear around the model origin: 1 preserves the source,
+		// 2 doubles it and 3 triples it. Skinned parts retain their parent scale.
 		float requestedScale = Mathf.Clamp(_ghostScale.Value, 0.1f, 3f);
-		// Preserve 1 as the calibrated size, but make the upper range visibly
-		// useful: 3 now has 3x the former maximum visual scale.
-		float expandedScale = requestedScale * requestedScale;
-		snapshot.Root.transform.localScale = Vector3.one * (expandedScale * V1ReferenceScale);
+		snapshot.Root.transform.localScale = Vector3.one * requestedScale;
 		_ghostCaptureLogged = true;
 	}
 
@@ -3305,6 +3486,25 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 		_activeGhosts.Clear();
 		_ghostPool.Clear();
+	}
+
+	private void RecycleActiveGhosts()
+	{
+		int recycled = _activeGhosts.Count;
+		foreach (GhostSnapshot snapshot in _activeGhosts)
+		{
+			if (snapshot == null)
+			{
+				continue;
+			}
+			if (snapshot.Root != null)
+			{
+				snapshot.Root.SetActive(false);
+			}
+			_ghostPool.Push(snapshot);
+		}
+		_activeGhosts.Clear();
+		LogDebug("Recycled " + recycled + " active afterimages without destroying the pool.");
 	}
 
 	private static void DestroyGhostSnapshot(GhostSnapshot snapshot)
