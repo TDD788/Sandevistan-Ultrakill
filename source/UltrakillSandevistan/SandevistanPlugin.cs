@@ -1733,7 +1733,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_cyberpsychosisActive = false;
 			_cyberpsychosisAudioPaused = false;
 			_cyberpsychosisAudioStarted = false;
-			_lockoutUntil = 0f;
 			SandevistanEnemyBoost.ClearAll();
 			Logger.LogInfo("Sandevistan OFF");
 		}

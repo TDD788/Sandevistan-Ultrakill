@@ -3,6 +3,29 @@
 ## 3.2.0 -- 2026-12-22
 
 ### Fixed
+
+- Cyberpsychosis lockout (KillOnEmpty=false) was cleared right after being set.
+- The cyberpsychosis end glitch burst was never drawn.
+- Player trail stopped adding echoes when the pool was full.
+- Enemy trails rebuilt all pooled meshes every second.
+
+### Added
+
+- Low-breath red vignette (<20%), activation flicker, corrupted HUD glyphs, cyan-to-red noise.
+- Light trail on boosted enemy projectiles.
+- Screen distortion (RGB split, slice tearing), speed lines, light tails and rainbow echoes.
+- Cyberpsychosis takeover: heartbeat vignette, spasms, glitch bars, corrupted HUD, countdown, red world.
+- `Visuals.CyberFxIntensity` and `Visuals.ScreenDistortion`.
+
+### Changed
+
+- New activation/deactivation shockwave, animated banner, eased FOV kick (peak is now 2x SandevistanFov).
+- World filter fades in/out; glitch filter updates at 18 Hz with softer flicker and no dropout frames.
+- Trail echoes get a birth flash and slight shrink.
+
+## 3.2.0 -- 2026-12-22
+
+### Fixed
 - Cyberpsychosis lockout (KillOnEmpty=false) was cleared right after being set.
 - The cyberpsychosis end glitch burst was never drawn.
 - Player trail stopped adding echoes when the pool was full.
