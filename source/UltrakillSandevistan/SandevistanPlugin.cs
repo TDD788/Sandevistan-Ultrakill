@@ -171,6 +171,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 	}
 
 	private ConfigEntry<KeyCode> _toggleKey;
+	private ConfigEntry<KeyCode> _configMenuKey;
+	private bool _configMenuOpen;
 
 	private ConfigEntry<float> _targetTimeScale;
 
@@ -467,8 +469,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 	{
 		_instance = this;
 		_configExistedAtStartup = File.Exists(Config.ConfigFilePath);
-		_toggleKey = Config.Bind<KeyCode>("Controls", "ToggleKey", KeyCode.Y,
-			"Activation key. This entry is available in Configgy and BepInEx configuration tools.");
+		_toggleKey = Config.Bind<KeyCode>("Controls", "ToggleKey", KeyCode.LeftShift,
+			"Activation key (default LeftShift).");
+		_configMenuKey = Config.Bind<KeyCode>("Controls", "ConfigMenuKey", KeyCode.Y,
+			"Key to open the in-game configuration menu (default Y).");
 		_targetTimeScale = Config.Bind<float>("Time", "EnemyWorldRatio", 0.01f,
 			new ConfigDescription("World time ratio while Sandevistan is active.", new AcceptableValueRange<float>(0.01f, 0.9f)));
 		_playerSpeedFactor = Config.Bind<float>("Time", "PlayerSpeedRatio", 0.95f,
@@ -1046,7 +1050,21 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			EnsurePlayer();
 		}
-		if (Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1)
+		if (Input.GetKeyDown(_configMenuKey.Value))
+		{
+			_configMenuOpen = !_configMenuOpen;
+			if (_configMenuOpen)
+			{
+				Cursor.lockState = CursorLockMode.None;
+				Cursor.visible = true;
+			}
+			else
+			{
+				Cursor.lockState = CursorLockMode.Locked;
+				Cursor.visible = false;
+			}
+		}
+		if (Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1 && !_configMenuOpen)
 		{
 			// Cyberpsychosis is mandatory for its full duration; it cannot be toggled off.
 			if (!IsActive || !_cyberpsychosisActive)
@@ -1263,7 +1281,47 @@ public class SandevistanPlugin : BaseUnityPlugin
 		DrawActivationPulse();
 		EnsureHudStyles();
 		DrawActivationBanner();
+		if (_configMenuOpen)
+		{
+			DrawConfigMenu();
+		}
 	}
+
+	private void DrawConfigMenu()
+	{
+		const float w = 420f;
+		const float h = 560f;
+		Rect rect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+		GUI.Box(rect, "Sandevistan - Configuration");
+		GUILayout.BeginArea(new Rect(rect.x + 12f, rect.y + 32f, w - 24f, h - 44f));
+		_configScroll = GUILayout.BeginScrollView(_configScroll);
+		GUILayout.Label("Controls", GUI.skin.label);
+		GUILayout.Label("Toggle key: " + _toggleKey.Value.ToString() + " (edit in BepInEx config)");
+		GUILayout.Space(8f);
+		GUILayout.Label("Time", GUI.skin.label);
+		_targetTimeScale.Value = GUILayout.HorizontalSlider(_targetTimeScale.Value, 0.01f, 0.9f);
+		GUILayout.Label("World time ratio: " + _targetTimeScale.Value.ToString("0.00"));
+		_playerSpeedFactor.Value = GUILayout.HorizontalSlider(_playerSpeedFactor.Value, 0.4f, 1f);
+		GUILayout.Label("Player speed ratio: " + _playerSpeedFactor.Value.ToString("0.00"));
+		GUILayout.Space(8f);
+		GUILayout.Label("Visuals", GUI.skin.label);
+		_visualsEnabled.Value = GUILayout.Toggle(_visualsEnabled.Value, "Visuals enabled");
+		_afterimagesEnabled.Value = GUILayout.Toggle(_afterimagesEnabled.Value, "Afterimages");
+		_worldEffectsEnabled.Value = GUILayout.Toggle(_worldEffectsEnabled.Value, "World effects");
+		_temporalFilterEnabled.Value = GUILayout.Toggle(_temporalFilterEnabled.Value, "Temporal filter");
+		GUILayout.Space(8f);
+		GUILayout.Label("Cyberpsychosis", GUI.skin.label);
+		_cyberpsychosisEnabled.Value = GUILayout.Toggle(_cyberpsychosisEnabled.Value, "Enabled");
+		_cyberpsychosisKillOnEmpty.Value = GUILayout.Toggle(_cyberpsychosisKillOnEmpty.Value, "Kill on empty");
+		_cyberpsychosisLockoutSeconds.Value = GUILayout.HorizontalSlider(_cyberpsychosisLockoutSeconds.Value, 1f, 600f);
+		GUILayout.Label("Lockout seconds: " + _cyberpsychosisLockoutSeconds.Value.ToString("0"));
+		GUILayout.Space(8f);
+		GUILayout.Label("Press Y to close", GUI.skin.label);
+		GUILayout.EndScrollView();
+		GUILayout.EndArea();
+	}
+
+	private Vector2 _configScroll = Vector2.zero;
 
 	private void UpdateTemporalCameraFilter()
 	{
