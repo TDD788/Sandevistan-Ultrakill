@@ -1,6 +1,6 @@
 # Sandevistan for ULTRAKILL
 
-A BepInEx / Harmony mod that slows the world while leaving the player on a separate clock. Weapons keep running at normal speed, selected enemies get their own Sandevistan, and some activations trigger a rare event called **cyberpsychosis**. Version **2.38.1**.
+A BepInEx / Harmony mod that slows the world while leaving the player on a separate clock. Weapons keep running at normal speed, selected enemies get their own Sandevistan, and some activations trigger a rare event called **cyberpsychosis**. Version **3.2.0**.
 
 ## Requirements
 

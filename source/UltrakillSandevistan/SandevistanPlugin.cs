@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.1.0")]
+[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.2.0")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
@@ -22,7 +22,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "3.1.0";
+	public const string PluginVersion = "3.2.0";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;
@@ -243,6 +243,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private ConfigEntry<bool> _glitchEnabled;
 
 	private ConfigEntry<float> _glitchStrength;
+	private ConfigEntry<float> _cyberFxIntensity;
+	private ConfigEntry<bool> _screenDistortion;
+	private readonly SandevistanCyberFx _cyberFx = new SandevistanCyberFx();
+	private readonly SandevistanRibbon _ribbon = new SandevistanRibbon();
+	private ScreenGlitchFilter _screenGlitch;
 
 	private Color _temporalFilterTint = new Color(0.08f, 0.68f, 1f, 1f);
 	private Color _worldAmbientTint = new Color(0.015f, 0.1f, 0.17f, 1f);
@@ -434,6 +439,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		public float Lifetime;
 		public float Age;
 		public float MotionIntensity;
+		public float BaseScale;
 	}
 
 	private sealed class AnimatorTimingState
@@ -534,6 +540,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"Enable the Cyberpunk-style screen glitch while Sandevistan is active.");
 		_glitchStrength = Config.Bind<float>("Visuals", "GlitchStrength", 0.6f,
 			new ConfigDescription("Intensity of the screen-glitch interference. Ramps up as energy runs out and peaks before cyberpsychosis death. 0 disables it.", new AcceptableValueRange<float>(0f, 1f)));
+		_cyberFxIntensity = Config.Bind<float>("Visuals", "CyberFxIntensity", 1f,
+			new ConfigDescription("Speed lines, light tails and cyberpsychosis screen effects. 0 disables them; lower it if flashing images bother you.", new AcceptableValueRange<float>(0f, 1f)));
+		_screenDistortion = Config.Bind<bool>("Visuals", "ScreenDistortion", true,
+			"RGB split and slice tearing of the game image. Turn off if the screen looks wrong.");
 		MigrateLegacyConfig();
 
 		TrackConfigEntry("VisualsEnabled", _visualsEnabled, ApplyVisualSettings);
@@ -853,6 +863,12 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void OnDestroy()
 	{
+		_ribbon.Destroy();
+		_cyberFx.Destroy();
+		if (_screenGlitch != null)
+		{
+			UnityEngine.Object.Destroy(_screenGlitch);
+		}
 		Patches.CancelAllPendingPlayerInvokes();
 		SceneManager.sceneLoaded -= OnSceneLoaded;
 		StopForShutdown();
@@ -891,9 +907,15 @@ public class SandevistanPlugin : BaseUnityPlugin
 			SandevistanPlayerVelocityScaler.Restore();
 		}
 		RestoreSourceBhop();
+		_ribbon.Clear();
+		if (_screenGlitch != null)
+		{
+			_screenGlitch.SetLevels(0f, 0f);
+			_screenGlitch.enabled = false;
+		}
 		if (_temporalCameraFilter != null)
 		{
-			_temporalCameraFilter.Configure(false, 0f, 0f);
+			_temporalCameraFilter.Hide();
 		}
 		if (_glitchCameraFilter != null)
 		{
@@ -934,6 +956,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 		RestoreGhostSkinStates();
 		_warnedSnapshotFailure = false;
 		_lockoutUntil = 0f;
+		_glitchDeathFlashUntil = 0f;
+		_deactivationStartedAt = 0f;
 		RestorePlayerAnimatorTiming();
 		TryPatchPlayerClasses();
 	}
@@ -970,9 +994,15 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			RestoreWorldColorShift();
 		}
+		_ribbon.Clear();
+		if (_screenGlitch != null)
+		{
+			_screenGlitch.SetLevels(0f, 0f);
+			_screenGlitch.enabled = false;
+		}
 		if (_temporalCameraFilter != null)
 		{
-			_temporalCameraFilter.Configure(false, 0f, 0f);
+			_temporalCameraFilter.Hide();
 		}
 		if (_glitchCameraFilter != null)
 		{
@@ -1100,8 +1130,124 @@ public class SandevistanPlugin : BaseUnityPlugin
 		UpdateGhosts();
 	}
 
+	private bool PsychoActive => IsActive && _cyberpsychosisActive;
+
+	// Remaining energy as 0..1, against the cyberpsychosis length while it runs.
+	private float BreathRatio()
+	{
+		float total = PsychoActive
+			? (_cyberpsychosisClip != null ? _cyberpsychosisClip.length : Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 600f))
+			: Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
+		return Mathf.Clamp01(_energyRemaining / total);
+	}
+
+	private float PsychoProgress()
+	{
+		if (!PsychoActive)
+		{
+			return 0f;
+		}
+		float total = _cyberpsychosisClip != null
+			? _cyberpsychosisClip.length
+			: Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 600f);
+		return Mathf.Clamp01(1f - _energyRemaining / total);
+	}
+
+	internal static float ProjectileTrailAmount => _instance != null && _instance._afterimagesEnabled.Value
+		? _instance.CyberFxAmount()
+		: 0f;
+
+	private float CyberFxAmount()
+	{
+		return _visualsEnabled.Value ? Mathf.Clamp01(_cyberFxIntensity.Value) : 0f;
+	}
+
+	private void UpdateCyberFx()
+	{
+		bool paused = Time.timeScale <= TimeEpsilon;
+		float amount = CyberFxAmount();
+		float progress = PsychoProgress();
+		_cyberFx.Tick(PsychoActive && !paused, progress);
+
+		float split = 0f;
+		float tear = 0f;
+		if (!paused && _screenDistortion.Value)
+		{
+			float sinceChange = Time.unscaledTime - (IsActive ? _activationStartedAt : _deactivationStartedAt);
+			if (IsActive || _deactivationStartedAt > 0f)
+			{
+				float burst = 1f - SandevistanFx.EaseOutCubic(sinceChange / 0.4f);
+				split = burst;
+				tear = burst * 0.7f;
+			}
+			if (PsychoActive)
+			{
+				split = Mathf.Max(split, 0.2f + 0.25f * progress + 0.35f * _cyberFx.Heartbeat + 0.5f * _cyberFx.Spasm);
+				tear = Mathf.Max(tear, 0.08f + 0.25f * progress + 0.65f * _cyberFx.Spasm);
+			}
+			if (Time.unscaledTime < _glitchDeathFlashUntil)
+			{
+				split = 1f;
+				tear = 1f;
+			}
+		}
+
+		Camera camera = ResolvePlayerCamera();
+		if (camera != null && _screenGlitch == null && (split > 0f || tear > 0f) && amount > 0f)
+		{
+			_screenGlitch = camera.gameObject.AddComponent<ScreenGlitchFilter>();
+		}
+		if (_screenGlitch != null)
+		{
+			_screenGlitch.SetLevels(split * amount, tear * amount);
+			// A disabled component skips OnRenderImage and its extra blit.
+			_screenGlitch.enabled = split * amount > 0f || tear * amount > 0f;
+		}
+
+		if (IsActive && !paused && _player != null && camera != null && _afterimagesEnabled.Value)
+		{
+			Color head = PsychoActive ? new Color(1f, 0.05f, 0.25f) : Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 0.35f, 1f), 0.8f, 1f);
+			Color tail = PsychoActive ? new Color(1f, 0.9f, 0.1f) : Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 0.35f + 0.35f, 1f), 0.9f, 1f);
+			_ribbon.Tick(_player.transform.position, camera.transform.right, head, tail, amount, PsychoActive ? 0.08f + 0.2f * _cyberFx.Spasm : 0f);
+		}
+		else if (!paused)
+		{
+			_ribbon.Clear();
+		}
+	}
+
+	private void DrawCyberFx()
+	{
+		float amount = CyberFxAmount();
+		if (Time.timeScale <= TimeEpsilon || Event.current.type != EventType.Repaint)
+		{
+			return;
+		}
+		if (IsActive)
+		{
+			_cyberFx.DrawFlicker(amount, Time.unscaledTime - _activationStartedAt, _activationFlashTint);
+			_cyberFx.DrawLowBreath(amount, BreathRatio());
+		}
+		else
+		{
+			if (_deactivationStartedAt > 0f)
+			{
+				_cyberFx.DrawFlicker(amount, Time.unscaledTime - _deactivationStartedAt, _activationFlashTint);
+			}
+			return;
+		}
+		float burst = 1f - SandevistanFx.Smooth((Time.unscaledTime - _activationStartedAt) / 0.9f);
+		Color lines = PsychoActive ? new Color(1f, 0.1f, 0.3f) : _activationFlashTint;
+		_cyberFx.DrawSpeedLines(amount * Mathf.Clamp01(0.3f + 0.7f * burst + 0.5f * _cyberFx.Heartbeat), lines);
+		if (PsychoActive)
+		{
+			_cyberFx.DrawPsychosis(amount, PsychoProgress(), _energyRemaining);
+		}
+	}
+
 	private void OnGUI()
 	{
+		DrawCyberFx();
 		DrawActivationPulse();
 		EnsureHudStyles();
 		DrawActivationBanner();
@@ -1144,7 +1290,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 		}
 
-		_temporalCameraFilter.SetTint(_temporalFilterTint);
+		_temporalCameraFilter.SetTint(PsychoActive
+			? Color.Lerp(new Color(0.75f, 0f, 0.15f, 1f), new Color(1f, 0.1f, 0.45f, 1f), _cyberFx.Heartbeat)
+			: _temporalFilterTint);
 		_temporalCameraFilter.Configure(
 			true,
 			Mathf.Clamp(_temporalFilterStrength.Value, 0f, 0.5f),
@@ -1158,7 +1306,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 	{
 		bool visuals = _visualsEnabled.Value && _glitchEnabled.Value &&
 			_glitchStrength.Value > 0f;
-		if (!IsActive || !visuals)
+		bool deathFlash = Time.unscaledTime < _glitchDeathFlashUntil;
+		float offAge = Time.unscaledTime - _deactivationStartedAt;
+		bool offBurst = !IsActive && _deactivationStartedAt > 0f && offAge < 0.25f;
+		if (!visuals || (!IsActive && !deathFlash && !offBurst))
 		{
 			if (_glitchCameraFilter != null)
 			{
@@ -1193,24 +1344,29 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 		}
 
-		float maxEnergy = _cyberpsychosisActive && _cyberpsychosisClip != null
-			? _cyberpsychosisClip.length
-			: Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
-		float energyRatio = Mathf.Clamp01(_energyRemaining / maxEnergy);
-
 		float strength = Mathf.Clamp01(_glitchStrength.Value);
-		float baseNoise = 0.14f * strength;
-		float peakRamp = energyRatio < 0.4f
-			? Mathf.Clamp01((0.4f - energyRatio) / 0.4f)
-			: 0f;
-		float psychoFloor = _cyberpsychosisActive ? 0.3f * strength : 0f;
-
-		float intensity = Mathf.Clamp01(baseNoise + peakRamp * strength * 0.85f + psychoFloor);
-		if (Time.unscaledTime < _glitchDeathFlashUntil)
+		float intensity;
+		if (deathFlash)
 		{
-			intensity = 1f; // pico justo antes de la muerte por cyberpsychosis
+			intensity = 1f; // pico al terminar la cyberpsychosis
+		}
+		else if (!IsActive)
+		{
+			intensity = 0.55f * strength * (1f - SandevistanFx.EaseOutCubic(offAge / 0.25f));
+		}
+		else
+		{
+			float maxEnergy = _cyberpsychosisActive && _cyberpsychosisClip != null
+				? _cyberpsychosisClip.length
+				: Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
+			float energyRatio = Mathf.Clamp01(_energyRemaining / maxEnergy);
+			float peakRamp = SandevistanFx.Smooth((0.4f - energyRatio) / 0.4f);
+			float ignition = 0.5f * (1f - SandevistanFx.EaseOutCubic((Time.unscaledTime - _activationStartedAt) / 0.35f));
+			float psychoFloor = _cyberpsychosisActive ? 0.3f : 0f;
+			intensity = Mathf.Clamp01(strength * (0.14f + peakRamp * 0.85f + ignition + psychoFloor));
 		}
 
+		_glitchCameraFilter.SetBreath(IsActive ? BreathRatio() : 1f);
 		_glitchCameraFilter.Configure(true, intensity);
 	}
 
@@ -1227,43 +1383,53 @@ public class SandevistanPlugin : BaseUnityPlugin
 			return;
 		}
 
-		float age;
-		float duration;
-		if (IsActive)
-		{
-			age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
-			duration = 0.16f;
-		}
-		else
-		{
-			age = Mathf.Max(0f, Time.unscaledTime - _deactivationStartedAt);
-			duration = 0.2f;
-		}
-
-		if (_deactivationStartedAt <= 0f && !IsActive)
+		if (!IsActive && _deactivationStartedAt <= 0f)
 		{
 			return;
 		}
+		float age = Mathf.Max(0f, Time.unscaledTime - (IsActive ? _activationStartedAt : _deactivationStartedAt));
+		float duration = IsActive ? 0.45f : 0.35f;
 		if (age >= duration)
 		{
 			return;
 		}
 
-		float fade = 1f - Mathf.Clamp01(age / duration);
-		float alpha = fade * fade * 0.12f * intensity;
-		Color previousColor = GUI.color;
-		Color flashColor = IsActive
+		Color color = IsActive
 			? _activationFlashTint
 			: Color.Lerp(_activationFlashTint, new Color(0.08f, 0.25f, 1f, 1f), 0.35f);
-		flashColor.a = alpha;
-		GUI.color = flashColor;
+		Color previousColor = GUI.color;
 
-		float thickness = Mathf.Lerp(1f, 7f, fade);
-		GUI.DrawTexture(new Rect(0f, 0f, Screen.width, thickness), Texture2D.whiteTexture);
-		GUI.DrawTexture(new Rect(0f, Screen.height - thickness, Screen.width, thickness), Texture2D.whiteTexture);
-		GUI.DrawTexture(new Rect(0f, 0f, thickness, Screen.height), Texture2D.whiteTexture);
-		GUI.DrawTexture(new Rect(Screen.width - thickness, 0f, thickness, Screen.height), Texture2D.whiteTexture);
+		// Three staggered frames: they expand from the centre on activation and
+		// collapse back toward it on deactivation.
+		for (int ring = 0; ring < 3; ring++)
+		{
+			float t = (age - ring * 0.05f) / (duration - 0.1f);
+			if (t <= 0f || t >= 1f)
+			{
+				continue;
+			}
+			float eased = SandevistanFx.EaseOutCubic(t);
+			float scale = IsActive ? Mathf.Lerp(0.35f, 1.08f, eased) : Mathf.Lerp(1.08f, 0.55f, eased);
+			float width = Screen.width * scale;
+			float height = Screen.height * scale;
+			Rect frame = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
+			color.a = (1f - t) * (1f - t) * 0.45f * intensity;
+			DrawFrame(frame, Mathf.Lerp(8f, 1f, eased), color);
+		}
+
+		// Edge glow that decays with the shockwave.
+		float fade = 1f - SandevistanFx.EaseOutCubic(age / duration);
+		color.a = fade * 0.2f * intensity;
+		DrawFrame(new Rect(0f, 0f, Screen.width, Screen.height), Mathf.Lerp(1f, 18f, fade), color);
 		GUI.color = previousColor;
+	}
+
+	private static void DrawFrame(Rect r, float thickness, Color color)
+	{
+		DrawHudRect(new Rect(r.x, r.y, r.width, thickness), color);
+		DrawHudRect(new Rect(r.x, r.yMax - thickness, r.width, thickness), color);
+		DrawHudRect(new Rect(r.x, r.y + thickness, thickness, r.height - thickness * 2f), color);
+		DrawHudRect(new Rect(r.xMax - thickness, r.y + thickness, thickness, r.height - thickness * 2f), color);
 	}
 
 	private void EnsureHudStyles()
@@ -1290,26 +1456,51 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void DrawActivationBanner()
 	{
-		if (!IsActive)
+		if (!IsActive || (_cyberpsychosisActive && CyberFxAmount() > 0f))
 		{
 			return;
 		}
 
+		const float total = 1.3f;
 		float age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
-		if (age > 0.85f)
+		if (age >= total)
 		{
 			return;
 		}
 
-		float fade = 1f - Mathf.Clamp01(age / 0.85f);
-		float width = Mathf.Min(390f, Screen.width - 32f);
-		Rect banner = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.16f, width, 48f);
-		Color accent = new Color(ActivationAccentTint.r, ActivationAccentTint.g, ActivationAccentTint.b, fade);
-		DrawHudRect(banner, new Color(0.008f, 0.018f, 0.04f, fade * 0.82f));
-		DrawHudRect(new Rect(banner.x, banner.y, width, 2f), accent);
-		DrawHudRect(new Rect(banner.x + 16f, banner.yMax - 2f, width - 32f, 2f), new Color(1f, 0.12f, 0.48f, fade * 0.8f));
-		DrawHudText(new Rect(banner.x + 8f, banner.y + 4f, width - 16f, 26f), "SANDEVISTAN  /  ENGAGED", _activationStyle, accent);
-		DrawHudText(new Rect(banner.x + 8f, banner.y + 29f, width - 16f, 13f), "TEMPORAL PERCEPTION SYNCHRONIZED", _hudTextStyle, new Color(0.76f, 0.9f, 1f, fade));
+		float open = SandevistanFx.EaseOutBack(age / 0.22f);
+		float exit = SandevistanFx.Smooth((age - (total - 0.3f)) / 0.3f);
+		float fade = SandevistanFx.Smooth(age / 0.08f) * (1f - exit);
+		float fullWidth = Mathf.Min(390f, Screen.width - 32f);
+		float width = fullWidth * Mathf.Max(0.02f, open);
+		float x = (Screen.width - width) * 0.5f;
+		float y = Screen.height * 0.16f - exit * 14f;
+
+		Color accent = _cyberpsychosisActive ? new Color(1f, 0.12f, 0.35f, fade) : new Color(ActivationAccentTint.r, ActivationAccentTint.g, ActivationAccentTint.b, fade);
+		DrawHudRect(new Rect(x, y, width, 48f), new Color(0.008f, 0.018f, 0.04f, fade * 0.82f));
+		DrawHudRect(new Rect(x, y, width, 2f), accent);
+		float underline = Mathf.Max(0f, width - 32f) * SandevistanFx.EaseOutCubic((age - 0.1f) / 0.5f);
+		DrawHudRect(new Rect((Screen.width - underline) * 0.5f, y + 46f, underline, 2f), new Color(1f, 0.12f, 0.48f, fade * 0.8f));
+
+		if (age < 0.12f)
+		{
+			return; // let the panel open before drawing text
+		}
+
+		string title = _cyberpsychosisActive ? "CYBERPSYCHOSIS" : "SANDEVISTAN  /  ENGAGED";
+		string subtitle = _cyberpsychosisActive ? "NEURAL LIMITER FAILURE" : "TEMPORAL PERCEPTION SYNCHRONIZED";
+		float textX = (Screen.width - fullWidth) * 0.5f + 8f;
+		float split = 7f * (1f - SandevistanFx.EaseOutCubic((age - 0.12f) / 0.25f));
+		Rect titleRect = new Rect(textX, y + 4f, fullWidth - 16f, 26f);
+		if (split > 0.1f)
+		{
+			DrawHudText(new Rect(titleRect.x - split, titleRect.y, titleRect.width, titleRect.height), title, _activationStyle, new Color(1f, 0.1f, 0.4f, fade * 0.6f));
+			DrawHudText(new Rect(titleRect.x + split, titleRect.y, titleRect.width, titleRect.height), title, _activationStyle, new Color(0.1f, 0.6f, 1f, fade * 0.6f));
+		}
+		float scramble = 0.6f * (1f - SandevistanFx.Smooth((age - 0.12f) / 0.35f));
+		DrawHudText(titleRect, SandevistanCyberFx.Corrupt(title, scramble), _activationStyle, accent);
+		int letters = Mathf.Clamp(Mathf.FloorToInt((age - 0.2f) * 70f), 0, subtitle.Length);
+		DrawHudText(new Rect(textX, y + 29f, fullWidth - 16f, 13f), subtitle.Substring(0, letters), _hudTextStyle, new Color(0.76f, 0.9f, 1f, fade));
 	}
 
 	private static void DrawHudText(Rect rect, string text, GUIStyle style, Color color)
@@ -1330,6 +1521,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void LateUpdate()
 	{
+		UpdateCyberFx();
 		UpdateTemporalCameraFilter();
 		UpdateGlitchEffect();
 		if (!IsActive)
@@ -1621,9 +1813,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void ForceCyberpsychosisLockout()
 	{
+		SetActive(on: false, playSound: false);
+		// Set after SetActive: turning off clears any previous lockout.
 		_lockoutUntil = Time.unscaledTime + Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 600f);
 		_glitchDeathFlashUntil = Time.unscaledTime + 0.3f;
-		SetActive(on: false, playSound: false);
 		Logger.LogWarning("Cyberpsychosis ended without death: Sandevistan locked out for " +
 			Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 600f).ToString("0.00") + "s.");
 	}
@@ -1922,10 +2115,12 @@ public class SandevistanPlugin : BaseUnityPlugin
 		// overrode Railcannon zoom and any other camera mod; the filter then used
 		// the zoomed value before this method reset the visible camera again.
 		float age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
-		float desiredOffset = intensity * (1f - Mathf.Clamp01(age / 0.22f));
+		// Fast kick (peak = twice the configured value) with a soft settle.
+		float desiredOffset = intensity * 2f * SandevistanFx.Punch(age, 0.07f, 0.5f) +
+			_cyberFx.Heartbeat * 1.5f * CyberFxAmount();
 		float previousOffset = _cameraFovModified ? _cameraFovAppliedOffset : 0f;
 		float baseFov = camera.fieldOfView - previousOffset;
-		float nextOffset = Mathf.Lerp(previousOffset, desiredOffset, Time.unscaledDeltaTime * 18f);
+		float nextOffset = Mathf.Lerp(previousOffset, desiredOffset, 1f - Mathf.Exp(-30f * Time.unscaledDeltaTime));
 		if (desiredOffset <= 0f && nextOffset <= 0.001f)
 		{
 			RestoreCameraFov();
@@ -1968,7 +2163,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 		float age = Mathf.Max(0f, Time.unscaledTime - _activationStartedAt);
 		float ignition = 1f - Mathf.Clamp01(age / 0.2f);
 		float pulse = (Mathf.Sin(Time.unscaledTime * 2.8f) + 1f) * 0.5f;
-		Color worldColor = Color.Lerp(_worldAmbientTint, Palette[2], pulse * 0.2f);
+		Color worldColor = PsychoActive
+			? new Color(0.35f, 0f, 0.06f, 1f)
+			: Color.Lerp(_worldAmbientTint, Palette[2], pulse * 0.2f);
 		float strength = Mathf.Clamp(_temporalFilterStrength.Value, 0f, 0.5f) * 0.12f + ignition * 0.025f;
 		_lastAppliedAmbientLight = Color.Lerp(_origAmbientLight, worldColor, strength);
 		_lastAppliedAmbientSkyColor = Color.Lerp(_origAmbientSkyColor, worldColor, strength);
@@ -3250,10 +3447,13 @@ public class SandevistanPlugin : BaseUnityPlugin
 		int maxGhosts = Mathf.Clamp(_maxGhosts.Value, 1, 96);
 		maxGhosts = Mathf.RoundToInt(maxGhosts * (quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f));
 		maxGhosts = Mathf.Clamp(maxGhosts, 1, 96);
-		if (_activeGhosts.Count >= maxGhosts)
+		// Full: recycle the oldest so the trail never gaps right behind the player.
+		while (_activeGhosts.Count >= maxGhosts)
 		{
-			_lastGhostPos = position;
-			return;
+			GhostSnapshot oldest = _activeGhosts[0];
+			_activeGhosts.RemoveAt(0);
+			oldest.Root.SetActive(false);
+			_ghostPool.Push(oldest);
 		}
 
 		GhostSnapshot snapshot = _ghostPool.Count > 0 ? _ghostPool.Pop() : CreateGhostSnapshot();
@@ -3272,6 +3472,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		snapshot.SpawnedAt = Time.unscaledTime;
 		snapshot.Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 1.5f);
 		snapshot.MotionIntensity = speedFactor;
+		snapshot.BaseScale = snapshot.Root.transform.localScale.x;
 		snapshot.Root.SetActive(true);
 		_activeGhosts.Add(snapshot);
 		_lastGhostPos = position;
@@ -3479,10 +3680,24 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 
 			Color color = Color.Lerp(
-				GetGhostColor(snapshot.Age),
+				PsychoActive
+					? Color.Lerp(new Color(1f, 0.02f, 0.2f, 1f), new Color(1f, 0.85f, 0.05f, 1f), Mathf.PingPong(snapshot.Age * 3f + i * 0.21f, 1f))
+					: GetGhostColor(snapshot.Age),
 				new Color(0.55f, 1f, 0.75f, 1f),
 				snapshot.MotionIntensity * 0.25f) * Mathf.Clamp(_ghostIntensity.Value, 0.5f, 3f);
 			float fade = Mathf.Pow(1f - snapshot.Age, Mathf.Clamp(_ghostFadeExponent.Value, 0.5f, 4f));
+			// Bright "birth" flash, then a slight shrink as the echo dissolves.
+			float birth = 1f - SandevistanFx.Smooth(snapshot.Age / 0.18f);
+			color = Color.Lerp(color, Color.white, birth * 0.45f);
+			snapshot.Root.transform.localScale = Vector3.one *
+				(snapshot.BaseScale * Mathf.Lerp(1f, 0.94f, SandevistanFx.Smooth(snapshot.Age)));
+			// Echoes stutter sideways while the mind is breaking.
+			float stutter = _cyberFx.Spasm * 0.25f * CyberFxAmount();
+			if (stutter > 0f)
+			{
+				snapshot.Root.transform.position += snapshot.Root.transform.right *
+					(Mathf.Sin(Time.unscaledTime * 53f + i * 1.7f) * stutter * Time.unscaledDeltaTime * 8f);
+			}
 			color.a = Mathf.Clamp01(_ghostOpacity.Value) *
 				Mathf.Lerp(0.55f, 1f, snapshot.MotionIntensity) * fade;
 			foreach (GhostPart part in snapshot.Parts)

@@ -44,7 +44,7 @@ public sealed class SandevistanEnergyHudModule : BoundedValueHudModule
         Value = remaining;
         ChargeValue = remaining;
         SetDisplayName(cyberpsychosis
-            ? "CYBERPSYCHOSIS"
+            ? SandevistanCyberFx.Corrupt("CYBERPSYCHOSIS", 0.2f)
             : active
                 ? "SANDEVISTAN // ACTIVE"
                 : remaining >= capacity - 0.001f

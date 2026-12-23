@@ -134,9 +134,11 @@ internal sealed class SandevistanEnemyAfterimage
         {
             DiscoverRenderers();
         }
-        else if (_sourceParts.Count == 0 ||
-            Time.unscaledTime - _lastRendererScanTime >= RendererScanInterval)
+        else if (Time.unscaledTime - _lastRendererScanTime >= RendererScanInterval &&
+            RendererSetChanged())
         {
+            // Only rebuild when something really changed; rebuilding every second
+            // threw away the pooled meshes and caused allocation spikes.
             RediscoverRenderers();
         }
 
@@ -263,8 +265,32 @@ internal sealed class SandevistanEnemyAfterimage
         }
     }
 
+    private bool RendererSetChanged()
+    {
+        _lastRendererScanTime = Time.unscaledTime;
+        int index = 0;
+        foreach (Renderer renderer in _enemyRoot.GetComponentsInChildren<Renderer>(true))
+        {
+            bool usable = renderer is SkinnedMeshRenderer skinned
+                ? skinned.sharedMesh != null
+                : renderer is MeshRenderer && renderer.TryGetComponent(out MeshFilter filter) && filter.sharedMesh != null;
+            if (!usable)
+            {
+                continue;
+            }
+            if (index >= _sourceParts.Count || _sourceParts[index].Renderer != renderer)
+            {
+                return true;
+            }
+            index++;
+        }
+        return index != _sourceParts.Count;
+    }
+
     private void RediscoverRenderers()
     {
+        // Visible echoes were built from the old set too: retire them first.
+        Clear();
         // Drop pooled snapshots built from the old renderer set so new parts are
         // captured on the next sample.
         foreach (Snapshot snapshot in _snapshotPool)
@@ -625,6 +651,13 @@ internal sealed class SandevistanEnemyAfterimage
         color.a = Mathf.Clamp01(settings.Opacity) * Mathf.Pow(
             1f - clampedAge,
             Mathf.Clamp(settings.FadeExponent, 0.5f, 4f));
+
+        float birth = 1f - SandevistanFx.Smooth(clampedAge / 0.18f);
+        float alpha = color.a;
+        color = Color.Lerp(color, Color.white, birth * 0.35f);
+        color.a = alpha;
+        snapshot.Root.transform.localScale = Vector3.one *
+            (Mathf.Clamp(settings.Scale, 0.1f, 3f) * Mathf.Lerp(1f, 0.94f, SandevistanFx.Smooth(clampedAge)));
 
         snapshot.PropertyBlock.Clear();
         snapshot.PropertyBlock.SetColor(ColorPropertyId, color);

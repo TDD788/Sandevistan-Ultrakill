@@ -49,6 +49,19 @@ internal sealed class TemporalCameraFilter : MonoBehaviour
 		_tint = tint;
 	}
 
+	private float _level;
+	private float _strength;
+
+	/// <summary>Removes the overlay at once (shutdown and scene changes).</summary>
+	public void Hide()
+	{
+		_level = 0f;
+		if (_overlay != null)
+		{
+			_overlay.SetActive(false);
+		}
+	}
+
 	public void Configure(bool active, float strength, float activationAge)
 	{
 		if (_overlay == null || _material == null || _camera == null)
@@ -56,7 +69,13 @@ internal sealed class TemporalCameraFilter : MonoBehaviour
 			return;
 		}
 
-		bool visible = active && strength > 0f;
+		bool wanted = active && strength > 0f;
+		if (wanted)
+		{
+			_strength = strength;
+		}
+		_level = Mathf.MoveTowards(_level, wanted ? 1f : 0f, Time.unscaledDeltaTime / (wanted ? 0.12f : 0.3f));
+		bool visible = _level > 0.001f;
 		if (_overlay.activeSelf != visible)
 		{
 			_overlay.SetActive(visible);
@@ -72,8 +91,8 @@ internal sealed class TemporalCameraFilter : MonoBehaviour
 		_overlay.transform.localScale = new Vector3(height * _camera.aspect, height, 1f);
 
 		float pulse = 0.92f + 0.08f * Mathf.Sin(Time.unscaledTime * 2.4f);
-		float ignition = 1f + 0.35f * Mathf.Exp(-Mathf.Max(0f, activationAge) * 5f);
-		float alpha = Mathf.Clamp01(strength * pulse * ignition);
+		float ignition = wanted ? 1f + 0.35f * Mathf.Exp(-Mathf.Max(0f, activationAge) * 5f) : 1f;
+		float alpha = Mathf.Clamp01(_strength * pulse * ignition * SandevistanFx.Smooth(_level));
 		_material.SetColor("_Color", new Color(_tint.r, _tint.g, _tint.b, alpha));
 	}
 

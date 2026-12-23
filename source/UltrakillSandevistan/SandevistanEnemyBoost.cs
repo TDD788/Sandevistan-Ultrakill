@@ -46,6 +46,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private float _lastAppliedAgentAcceleration;
     private float _lastAppliedAnimatorSpeed;
     private SandevistanEnemyAfterimage _afterimages;
+    private SandevistanRibbon _projectileTrail;
     private float _time;
     private float _nextDiagnosticAt;
 
@@ -114,6 +115,10 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         _afterimages = new SandevistanEnemyAfterimage();
         _afterimages.Initialize(transform);
         ApplyVisualMarker();
+        if (_enemy == null && GetComponent<Projectile>() != null)
+        {
+            _projectileTrail = new SandevistanRibbon(lines: 1, skipNewest: 0);
+        }
         if (!Active.Contains(this))
         {
             Active.Add(this);
@@ -145,6 +150,9 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             _lastAppliedAnimatorSpeed = _animator.speed;
         }
         _afterimages?.Tick();
+        _projectileTrail?.Tick(transform.position, transform.right,
+            new Color(1f, 0.15f, 0.45f), new Color(0.1f, 0.85f, 1f),
+            SandevistanPlugin.ProjectileTrailAmount, 0f);
         if (SandevistanPlugin.DebugLogging && Time.unscaledTime >= _nextDiagnosticAt)
         {
             _nextDiagnosticAt = Time.unscaledTime + 0.5f;
@@ -237,6 +245,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     {
         Restore();
         _afterimages?.Destroy();
+        _projectileTrail?.Destroy();
         Active.Remove(this);
     }
 
@@ -263,6 +272,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         RebaseTimeSinceFields();
         RestoreVisualMarker();
         _afterimages?.Clear();
+        _projectileTrail?.Clear();
         _captured = false;
     }
 

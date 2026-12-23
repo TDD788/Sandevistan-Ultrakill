@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-EXPECTED_VERSION = "3.1.0"
+EXPECTED_VERSION = "3.2.0"
 EXPECTED_GUID = "com.sadevgod.sandevistan"
 TEMPLATE_NAME = f"{EXPECTED_GUID}.cfg"
 OLD_TEMPLATE_NAME = "com.example.ultrakill.sandevistan.cfg"

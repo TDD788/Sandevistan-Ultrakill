@@ -62,6 +62,14 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		_tint = tint;
 	}
 
+	private float _breath = 1f;
+
+	/// <summary>Noise shifts from cyan toward red as the breath runs out.</summary>
+	public void SetBreath(float breath)
+	{
+		_breath = Mathf.Clamp01(breath);
+	}
+
 	public void Configure(bool active, float intensity)
 	{
 		if (_overlay == null || _material == null || _camera == null || _texture == null)
@@ -83,33 +91,31 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		float height = 2f * distance * Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
 		Vector3 basePos = Vector3.forward * distance;
 
+		if (Time.unscaledTime >= _nextStepTime)
+		{
+			_nextStepTime = Time.unscaledTime + GlitchStep;
+			GenerateTexture(intensity);
+			_jitter = new Vector2(Random.Range(-1f, 1f), Random.Range(-1f, 1f));
+			_flicker = Random.value < intensity * 0.25f ? Random.Range(0.6f, 1.2f) : 1f;
+		}
+
 		// Sacudida analógica + tracking VHS vertical.
-		float shake = intensity * 0.05f;
+		float shake = intensity * 0.012f * height;
 		basePos += new Vector3(
-			Random.Range(-shake, shake),
-			Random.Range(-shake, shake) + Mathf.Sin(Time.unscaledTime * 19f) * intensity * 0.015f,
+			_jitter.x * shake,
+			_jitter.y * shake + Mathf.Sin(Time.unscaledTime * 19f) * shake * 0.3f,
 			0f);
 		_overlay.transform.localPosition = basePos;
-		_overlay.transform.localScale = new Vector3(height * _camera.aspect, height, 1f);
+		// Slight overscan so the shake never exposes the screen edges.
+		_overlay.transform.localScale = new Vector3(height * _camera.aspect * 1.06f, height * 1.06f, 1f);
 
-		// Generar textura de glitch estilo Edgerunners: scanlines, bloques digitales, aberración cromática.
-		GenerateTexture(intensity);
-
-		float pulse = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 7.2f + intensity * 24f);
-		float flicker = 1f;
-		if (Random.value < intensity * 0.35f)
-		{
-			flicker = Random.value < 0.5f ? 0.15f : 1.4f;
-		}
-		if (Random.value < intensity * 0.08f)
-		{
-			flicker = 0f; // dropout frame
-		}
-
-		float alpha = Mathf.Clamp01(intensity * pulse * flicker);
-		_material.SetColor("_Color", new Color(_tint.r, _tint.g, _tint.b, alpha));
+		float pulse = 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 7.2f);
+		float alpha = Mathf.Clamp01(intensity * pulse * _flicker);
+		// Mostly white so the pink and cyan blocks keep their own colors.
+		Color tint = Color.Lerp(Color.white, Color.Lerp(new Color(1f, 0.15f, 0.35f, 1f), _tint, _breath), 0.25f);
+		_material.SetColor("_Color", new Color(tint.r, tint.g, tint.b, alpha));
 		_material.mainTextureOffset = new Vector2(
-			Random.Range(0f, 0.05f) * intensity,
+			Mathf.Abs(_jitter.x) * 0.05f * intensity,
 			Time.unscaledTime * 0.05f % 1f);
 	}
 
@@ -144,7 +150,7 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 			int by = Random.Range(0, TexSize - bh);
 			Color32 c = Random.value < 0.5f
 				? new Color32(255, 40, 120, 180)
-				: new Color32(40, 220, 255, 180);
+				: Color32.Lerp(new Color32(255, 20, 40, 180), new Color32(40, 220, 255, 180), _breath);
 			if (Random.value < 0.3f)
 			{
 				c = new Color32(255, 255, 255, 200);
@@ -168,7 +174,7 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 			int y = Random.Range(0, TexSize);
 			_pixels[y * TexSize + x] = Random.value < 0.5f
 				? new Color32(255, 0, 80, 160)
-				: new Color32(0, 200, 255, 160);
+				: Color32.Lerp(new Color32(255, 40, 160, 160), new Color32(0, 200, 255, 160), _breath);
 		}
 
 		// Banda de tracking VHS.
@@ -185,6 +191,13 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		_texture.SetPixels32(_pixels);
 		_texture.Apply(false);
 	}
+
+	// The texture is rebuilt at a fixed rate instead of every rendered frame:
+	// cheaper, independent of FPS, and each glitch stays readable.
+	private const float GlitchStep = 1f / 18f;
+	private float _nextStepTime;
+	private float _flicker = 1f;
+	private Vector2 _jitter;
 
 	private void OnDestroy()
 	{
