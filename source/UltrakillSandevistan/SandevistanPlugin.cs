@@ -274,6 +274,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private Transform _v2ModelTemplate;
 	private readonly List<(object Enemy, Material[][] Originals, float Born)> _skinnedEnemies = new();
 	private float _nextEnemySkinTime;
+	private int _lastEnemyCount;
+	private int _enemiesSinceV2Skin;
 
 	private Camera _playerCamera;
 
@@ -3766,6 +3768,20 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 		EnsureV2Template();
 
+		// Contar enemigos aparecidos: cada 15, forzar al menos uno con skin V2.
+		int currentEnemyCount = CountCurrentEnemies();
+		if (currentEnemyCount > _lastEnemyCount)
+		{
+			_enemiesSinceV2Skin += currentEnemyCount - _lastEnemyCount;
+		}
+		_lastEnemyCount = currentEnemyCount;
+
+		if (_enemiesSinceV2Skin >= 15)
+		{
+			_enemiesSinceV2Skin = 0;
+			ForceEnemyV2Skin();
+		}
+
 		// Desvanecer y destruir alucinaciones envejecidas.
 		for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
 		{
@@ -3811,7 +3827,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			return;
 		}
-		_nextCyberHallucinationTime = Time.unscaledTime + UnityEngine.Random.Range(1.0f, 1.8f);
+		_nextCyberHallucinationTime = Time.unscaledTime + UnityEngine.Random.Range(0.95f, 1.75f);
 
 		if (_v2ModelTemplate == null)
 		{
@@ -3897,6 +3913,84 @@ public class SandevistanPlugin : BaseUnityPlugin
 			{
 				_v2ModelTemplate = comp.transform.root;
 			}
+		}
+		catch
+		{
+			// Best effort.
+		}
+	}
+
+	private int CountCurrentEnemies()
+	{
+		if (_gameAssembly == null)
+		{
+			return 0;
+		}
+		try
+		{
+			Type enemyTrackerType = _gameAssembly.GetType("ULTRAKILL.EnemyTracker")
+				?? FindTypeBySimpleName(_gameAssembly, "EnemyTracker");
+			if (enemyTrackerType == null) return 0;
+			var instanceProp = enemyTrackerType.GetProperty("Instance",
+				BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy);
+			if (instanceProp == null) return 0;
+			object tracker = instanceProp.GetValue(null);
+			if (tracker == null) return 0;
+			var getEnemies = enemyTrackerType.GetMethod("GetCurrentEnemies",
+				BindingFlags.Public | BindingFlags.Instance);
+			if (getEnemies == null) return 0;
+			var enemies = getEnemies.Invoke(tracker, null) as System.Collections.IList;
+			return enemies != null ? enemies.Count : 0;
+		}
+		catch
+		{
+			return 0;
+		}
+	}
+
+	private void ForceEnemyV2Skin()
+	{
+		if (_gameAssembly == null || _cyberHallucinationMaterial == null)
+		{
+			return;
+		}
+		try
+		{
+			Type enemyTrackerType = _gameAssembly.GetType("ULTRAKILL.EnemyTracker")
+				?? FindTypeBySimpleName(_gameAssembly, "EnemyTracker");
+			if (enemyTrackerType == null) return;
+			var instanceProp = enemyTrackerType.GetProperty("Instance",
+				BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy);
+			if (instanceProp == null) return;
+			object tracker = instanceProp.GetValue(null);
+			if (tracker == null) return;
+			var getEnemies = enemyTrackerType.GetMethod("GetCurrentEnemies",
+				BindingFlags.Public | BindingFlags.Instance);
+			if (getEnemies == null) return;
+			var enemies = getEnemies.Invoke(tracker, null) as System.Collections.IList;
+			if (enemies == null || enemies.Count == 0) return;
+			int attempts = 0;
+			UnityEngine.Component chosen = null;
+			while (attempts < 8)
+			{
+				int idx = UnityEngine.Random.Range(0, enemies.Count);
+				chosen = enemies[idx] as UnityEngine.Component;
+				attempts++;
+				if (chosen == null || chosen.transform == null) continue;
+				if (!IsEnemySkinned(chosen)) break;
+				chosen = null;
+			}
+			if (chosen == null) return;
+			Renderer[] renderers = chosen.GetComponentsInChildren<Renderer>(true);
+			Material[][] originals = new Material[renderers.Length][];
+			for (int i = 0; i < renderers.Length; i++)
+			{
+				originals[i] = renderers[i] != null
+					? (Material[])renderers[i].sharedMaterials.Clone()
+					: null;
+			}
+			ApplyMaterialToRenderers(renderers);
+			_skinnedEnemies.Add((chosen, originals, Time.unscaledTime));
 		}
 		catch
 		{
