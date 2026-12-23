@@ -265,6 +265,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private Shader _ghostShader;
 
 	private Renderer[] _playerRenderers;
+	private readonly List<GameObject> _cyberHallucinations = new List<GameObject>();
+	private readonly Dictionary<GameObject, float> _cyberHallucinationBorn = new Dictionary<GameObject, float>();
+	private Material _cyberHallucinationMaterial;
+	private float _nextCyberHallucinationTime;
 
 	private Camera _playerCamera;
 
@@ -1128,6 +1132,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 		}
 		UpdateGhosts();
+		UpdateCyberHallucinations();
 	}
 
 	private bool PsychoActive => IsActive && _cyberpsychosisActive;
@@ -3739,6 +3744,143 @@ public class SandevistanPlugin : BaseUnityPlugin
 			return Color.Lerp(Palette[1], Palette[2], segment - 1f);
 		}
 		return Color.Lerp(Palette[2], Palette[3], segment - 2f);
+	}
+
+	private void UpdateCyberHallucinations()
+	{
+		// Spawn hallucinated V2 ghosts during cyberpsychosis: glitched (black
+		// cloud) copies of the player model, like the King/Avida hallucinations.
+		if (!_cyberpsychosisActive || _playerModelRoot == null || _player == null)
+		{
+			// Fade out and destroy any leftover ghosts once cyberpsychosis ends.
+			for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
+			{
+				GameObject ghost = _cyberHallucinations[i];
+				if (ghost == null)
+				{
+					_cyberHallucinations.RemoveAt(i);
+					_cyberHallucinationBorn.Remove(ghost);
+					continue;
+				}
+				UnityEngine.Object.Destroy(ghost);
+				_cyberHallucinations.RemoveAt(i);
+				_cyberHallucinationBorn.Remove(ghost);
+			}
+			return;
+		}
+
+		// Fade and destroy aged ghosts.
+		for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
+		{
+			GameObject ghost = _cyberHallucinations[i];
+			if (ghost == null)
+			{
+				_cyberHallucinations.RemoveAt(i);
+				_cyberHallucinationBorn.Remove(ghost);
+				continue;
+			}
+			float born = _cyberHallucinationBorn.TryGetValue(ghost, out float b) ? b : Time.unscaledTime;
+			float age = Time.unscaledTime - born;
+			const float lifetime = 2.2f;
+			if (age >= lifetime)
+			{
+				UnityEngine.Object.Destroy(ghost);
+				_cyberHallucinations.RemoveAt(i);
+				_cyberHallucinationBorn.Remove(ghost);
+				continue;
+			}
+			float t = age / lifetime;
+			float alpha = Mathf.Lerp(0.55f, 0f, t * t);
+			foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>(true))
+			{
+				if (r == null) continue;
+				foreach (Material m in r.sharedMaterials)
+				{
+					if (m != null && m.HasProperty("_Color"))
+					{
+						Color c = m.GetColor("_Color");
+						c.a = alpha;
+						m.SetColor("_Color", c);
+					}
+				}
+			}
+			// Glitch jitter.
+			ghost.transform.position += new Vector3(
+				Mathf.Sin(Time.unscaledTime * 37f + i) * 0.004f,
+				0f,
+				Mathf.Cos(Time.unscaledTime * 41f + i) * 0.004f);
+		}
+
+		if (Time.unscaledTime < _nextCyberHallucinationTime)
+		{
+			return;
+		}
+		_nextCyberHallucinationTime = Time.unscaledTime + UnityEngine.Random.Range(0.9f, 1.6f);
+
+		if (_playerModelRoot == null)
+		{
+			return;
+		}
+		try
+		{
+			GameObject ghost = UnityEngine.Object.Instantiate(_playerModelRoot.gameObject);
+			ghost.name = "SandevistanCyberHallucination";
+			foreach (MonoBehaviour mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
+			{
+				if (mb != null) mb.enabled = false;
+			}
+			foreach (Collider col in ghost.GetComponentsInChildren<Collider>(true))
+			{
+				if (col != null) col.enabled = false;
+			}
+			Material mat = GetCyberHallucinationMaterial();
+			foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>(true))
+			{
+				if (r == null) continue;
+				Material[] mats = new Material[r.sharedMaterials.Length];
+				for (int i = 0; i < mats.Length; i++)
+				{
+					mats[i] = mat;
+				}
+				r.sharedMaterials = mats;
+				r.shadowCastingMode = ShadowCastingMode.Off;
+				r.receiveShadows = false;
+			}
+			Vector3 offset = new Vector3(
+				UnityEngine.Random.Range(-3.5f, 3.5f),
+				0f,
+				UnityEngine.Random.Range(-3.5f, 3.5f));
+			ghost.transform.position = _player.transform.position + offset;
+			ghost.transform.rotation = _player.transform.rotation;
+			ghost.transform.localScale = _playerModelRoot.localScale * UnityEngine.Random.Range(0.92f, 1.08f);
+			_cyberHallucinations.Add(ghost);
+			_cyberHallucinationBorn[ghost] = Time.unscaledTime;
+		}
+		catch
+		{
+			// Best effort: never crash the update loop.
+		}
+	}
+
+	private Material GetCyberHallucinationMaterial()
+	{
+		if (_cyberHallucinationMaterial != null)
+		{
+			return _cyberHallucinationMaterial;
+		}
+		Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
+		if (shader == null)
+		{
+			return null;
+		}
+		_cyberHallucinationMaterial = new Material(shader)
+		{
+			name = "SandevistanCyberHallucinationMaterial",
+			hideFlags = HideFlags.HideAndDontSave,
+			renderQueue = 3000
+		};
+		_cyberHallucinationMaterial.SetColor("_Color", new Color(0.02f, 0.02f, 0.05f, 0.55f));
+		return _cyberHallucinationMaterial;
 	}
 
 	private void CleanupGhosts()
