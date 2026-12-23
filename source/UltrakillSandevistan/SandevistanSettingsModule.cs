@@ -191,6 +191,9 @@ public sealed class SandevistanSettingsModule : Module
             case "CyberpsychosisChance":
             case "CyberpsychosisPlayerSpeedRatio":
             case "CyberpsychosisDurationSeconds":
+            case "CyberpsychosisKillOnEmpty":
+            case "CyberpsychosisLockoutSeconds":
+            case "CoinRedirectDelaySeconds":
                 // These entries intentionally have no Thorn controls. Use the
                 // existing plugin accessors without registering extra UI.
                 if (!Equals(SandevistanPlugin.GetConfigValue(key), value))

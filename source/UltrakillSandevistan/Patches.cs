@@ -367,6 +367,16 @@ internal static class Patches
         InvokePlayerCore(behaviour, methodName, time, armamentClock: true);
     }
 
+    public static float CoinRedirectDelay(float originalDelay)
+    {
+        float configured = SandevistanPlugin.CoinRedirectDelaySeconds;
+        if (SandevistanPlugin.IsActive && configured > 0f)
+        {
+            return configured;
+        }
+        return originalDelay;
+    }
+
     public static void CancelPlayerArmamentInvoke(MonoBehaviour behaviour, string methodName)
     {
         if (behaviour == null)
@@ -656,6 +666,32 @@ internal static class Patches
         if (__instance == null)
         {
             return;
+        }
+        // Make the native spawn-in glow/effect play at real time (speed 1) even
+        // while the world clock is slowed by Sandevistan.
+        try
+        {
+            FieldInfo spawnEffectField = __instance.GetType().GetField("spawnEffect",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            GameObject spawnEffect = spawnEffectField != null
+                ? spawnEffectField.GetValue(__instance) as GameObject
+                : null;
+            if (spawnEffect != null)
+            {
+                foreach (ParticleSystem ps in spawnEffect.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    var main = ps.main;
+                    main.useUnscaledTime = true;
+                }
+                foreach (AudioSource audio in spawnEffect.GetComponentsInChildren<AudioSource>(true))
+                {
+                    audio.pitch = 1f;
+                }
+            }
+        }
+        catch
+        {
+            // Best effort: never block enemy designation.
         }
         SandevistanEnemyBoost.DesignateEnemyOnSpawn(__instance.GetComponentInParent<Enemy>());
     }
@@ -1079,7 +1115,8 @@ internal static class Patches
     public static void MarkEnemyProjectile(Projectile __instance)
     {
         if (__instance == null || !SandevistanPlugin.IsActive ||
-            __instance.GetComponent<SandevistanEnemyBoost>() != null)
+            __instance.GetComponent<SandevistanEnemyBoost>() != null ||
+            __instance.playerBullet || __instance.friendly || __instance.decorative)
         {
             return;
         }
@@ -1089,8 +1126,8 @@ internal static class Patches
         // sourceWeapon is only assigned by the player's Shotgun in the game
         // assembly. Enemy projectiles therefore inherit from the closest boosted
         // enemy at spawn, while explicitly excluding player-owned bullets.
-        SandevistanEnemyBoost nearby = !inheritedFromSource && !__instance.playerBullet
-            ? SandevistanEnemyBoost.FindNearestEnemyBoost(__instance.transform.position, 12f)
+        SandevistanEnemyBoost nearby = !inheritedFromSource
+            ? SandevistanEnemyBoost.FindNearestEnemyBoost(__instance.transform.position, 20f)
             : null;
         if (inheritedFromSource || nearby != null)
         {

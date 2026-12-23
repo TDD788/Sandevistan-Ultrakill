@@ -1,7 +1,7 @@
 {
     "name": "Sandevistan",
     "author": "TDD788",
-    "version_number": "2.38.2",
+    "version_number": "3.1.0",
     "website_url": "https://github.com/TDD788/Sandevistan-Ultrakill",
     "description": "Sandevistan-style time manipulation for ULTRAKILL: the world slows, the player keeps a separate clock, and rare activations trigger cyberpsychosis.",
     "dependencies": [

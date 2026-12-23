@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "2.38.2")]
+[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.1.0")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
@@ -22,7 +22,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "2.38.2";
+	public const string PluginVersion = "3.1.0";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;
@@ -130,6 +130,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 		? Mathf.Clamp01(_instance._enemySandevistanChance.Value)
 		: 0.10f;
 
+	internal static float CoinRedirectDelaySeconds => _instance != null
+		? Mathf.Clamp(_instance._coinRedirectDelaySeconds.Value, 0f, 2f)
+		: 0.5f;
+
 	internal static bool EnemySandevistanEnabled => _instance != null && _instance._enemySandevistanEnabled.Value;
 
 	internal static float WorldTimeRatio
@@ -190,6 +194,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private ConfigEntry<float> _cyberpsychosisChance;
 	private ConfigEntry<float> _cyberpsychosisPlayerSpeed;
 	private ConfigEntry<float> _cyberpsychosisDuration;
+	private ConfigEntry<bool> _cyberpsychosisKillOnEmpty;
+	private ConfigEntry<float> _cyberpsychosisLockoutSeconds;
+	private ConfigEntry<float> _coinRedirectDelaySeconds;
 
 	private ConfigEntry<float> _maxEnergySeconds;
 
@@ -309,6 +316,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private GlitchCameraFilter _glitchCameraFilter;
 	private bool _ownsGlitchFilter;
 	private float _glitchDeathFlashUntil;
+	private float _lockoutUntil;
 	private GUIStyle _hudTextStyle;
 	private GUIStyle _activationStyle;
 
@@ -465,6 +473,12 @@ public class SandevistanPlugin : BaseUnityPlugin
 			new ConfigDescription("Player temporal rate during cyberpsychosis.", new AcceptableValueRange<float>(0.4f, 2f)));
 		_cyberpsychosisDuration = Config.Bind<float>("Cyberpsychosis", "DurationSeconds", 262f,
 			new ConfigDescription("Fallback cyberpsychosis duration when no audio clip exists. With the clip, its actual length is used and pauses stop both clocks.", new AcceptableValueRange<float>(1f, 600f)));
+		_cyberpsychosisKillOnEmpty = Config.Bind<bool>("Cyberpsychosis", "KillOnEmpty", true,
+			"When cyberpsychosis energy runs out: true = player dies (default behavior), false = forced deactivation plus a lockout cooldown.");
+		_cyberpsychosisLockoutSeconds = Config.Bind<float>("Cyberpsychosis", "LockoutSeconds", 20f,
+			new ConfigDescription("Seconds the player cannot reactivate Sandevistan after cyberpsychosis ends without death (only when KillOnEmpty is false).", new AcceptableValueRange<float>(1f, 600f)));
+		_coinRedirectDelaySeconds = Config.Bind<float>("Combat", "CoinRedirectDelaySeconds", 0.5f,
+			new ConfigDescription("Seconds before a coin redirect (to an enemy or the next coin) fires while Sandevistan is active. 0 keeps the game's original timing.", new AcceptableValueRange<float>(0f, 2f)));
 		_maxEnergySeconds = Config.Bind<float>("Energy", "CapacitySeconds", 6f,
 			new ConfigDescription("Maximum continuous activation time in seconds.", new AcceptableValueRange<float>(1f, 60f)));
 		_rechargeSeconds = Config.Bind<float>("Energy", "RechargeSeconds", 8f,
@@ -535,6 +549,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("CyberpsychosisChance", _cyberpsychosisChance);
 		TrackConfigEntry("CyberpsychosisPlayerSpeedRatio", _cyberpsychosisPlayerSpeed);
 		TrackConfigEntry("CyberpsychosisDurationSeconds", _cyberpsychosisDuration);
+		TrackConfigEntry("CyberpsychosisKillOnEmpty", _cyberpsychosisKillOnEmpty);
+		TrackConfigEntry("CyberpsychosisLockoutSeconds", _cyberpsychosisLockoutSeconds);
+		TrackConfigEntry("CoinRedirectDelaySeconds", _coinRedirectDelaySeconds);
 		TrackConfigEntry("CapacitySeconds", _maxEnergySeconds);
 		TrackConfigEntry("RechargeSeconds", _rechargeSeconds);
 		TrackConfigEntry("SampleInterval", _trailInterval, ApplyVisualSettings);
@@ -676,6 +693,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"CyberpsychosisChance" => plugin._cyberpsychosisChance.Value,
 			"CyberpsychosisPlayerSpeedRatio" => plugin._cyberpsychosisPlayerSpeed.Value,
 			"CyberpsychosisDurationSeconds" => plugin._cyberpsychosisDuration.Value,
+			"CyberpsychosisKillOnEmpty" => plugin._cyberpsychosisKillOnEmpty.Value,
+			"CyberpsychosisLockoutSeconds" => plugin._cyberpsychosisLockoutSeconds.Value,
+			"CoinRedirectDelaySeconds" => plugin._coinRedirectDelaySeconds.Value,
 			"CapacitySeconds" => plugin._maxEnergySeconds.Value,
 			"RechargeSeconds" => plugin._rechargeSeconds.Value,
 			"SampleInterval" => plugin._trailInterval.Value,
@@ -735,6 +755,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "CyberpsychosisChance": plugin._cyberpsychosisChance.Value = Convert.ToSingle(value); break;
 			case "CyberpsychosisPlayerSpeedRatio": plugin._cyberpsychosisPlayerSpeed.Value = Convert.ToSingle(value); break;
 			case "CyberpsychosisDurationSeconds": plugin._cyberpsychosisDuration.Value = Convert.ToSingle(value); break;
+			case "CyberpsychosisKillOnEmpty": plugin._cyberpsychosisKillOnEmpty.Value = Convert.ToBoolean(value); break;
+			case "CyberpsychosisLockoutSeconds": plugin._cyberpsychosisLockoutSeconds.Value = Convert.ToSingle(value); break;
+			case "CoinRedirectDelaySeconds": plugin._coinRedirectDelaySeconds.Value = Convert.ToSingle(value); break;
 			case "CapacitySeconds": plugin._maxEnergySeconds.Value = Convert.ToSingle(value); break;
 			case "RechargeSeconds": plugin._rechargeSeconds.Value = Convert.ToSingle(value); break;
 			case "SampleInterval": plugin._trailInterval.Value = Convert.ToSingle(value); break;
@@ -910,6 +933,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_ghostCaptureLogged = false;
 		RestoreGhostSkinStates();
 		_warnedSnapshotFailure = false;
+		_lockoutUntil = 0f;
 		RestorePlayerAnimatorTiming();
 		TryPatchPlayerClasses();
 	}
@@ -1032,7 +1056,14 @@ public class SandevistanPlugin : BaseUnityPlugin
 			{
 				if (_cyberpsychosisActive)
 				{
-					TriggerCyberpsychosisDeath();
+					if (_cyberpsychosisKillOnEmpty.Value)
+					{
+						TriggerCyberpsychosisDeath();
+					}
+					else
+					{
+						ForceCyberpsychosisLockout();
+					}
 				}
 				else
 				{
@@ -1401,6 +1432,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 		if (on)
 		{
+			if (Time.unscaledTime < _lockoutUntil)
+			{
+				Logger.LogWarning("Sandevistan activation blocked by cyberpsychosis lockout until " + _lockoutUntil.ToString("0.00") + "s.");
+				return;
+			}
 			if (!EnsurePlayer())
 			{
 				Logger.LogWarning("Sandevistan could not resolve the local player's Rigidbody. Activation was cancelled to avoid unstable physics.");
@@ -1505,6 +1541,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_cyberpsychosisActive = false;
 			_cyberpsychosisAudioPaused = false;
 			_cyberpsychosisAudioStarted = false;
+			_lockoutUntil = 0f;
 			SandevistanEnemyBoost.ClearAll();
 			Logger.LogInfo("Sandevistan OFF");
 		}
@@ -1580,6 +1617,15 @@ public class SandevistanPlugin : BaseUnityPlugin
 			value.time += worldOffset;
 			field.SetValue(platformer, value);
 		}
+	}
+
+	private void ForceCyberpsychosisLockout()
+	{
+		_lockoutUntil = Time.unscaledTime + Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 600f);
+		_glitchDeathFlashUntil = Time.unscaledTime + 0.3f;
+		SetActive(on: false, playSound: false);
+		Logger.LogWarning("Cyberpsychosis ended without death: Sandevistan locked out for " +
+			Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 600f).ToString("0.00") + "s.");
 	}
 
 	private void TriggerCyberpsychosisDeath()
@@ -1839,7 +1885,14 @@ public class SandevistanPlugin : BaseUnityPlugin
 		if (!_activeAudio.isPlaying)
 		{
 			Logger.LogWarning("Cyberpsychosis audio reached its natural end.");
-			TriggerCyberpsychosisDeath();
+			if (_cyberpsychosisKillOnEmpty.Value)
+			{
+				TriggerCyberpsychosisDeath();
+			}
+			else
+			{
+				ForceCyberpsychosisLockout();
+			}
 		}
 	}
 

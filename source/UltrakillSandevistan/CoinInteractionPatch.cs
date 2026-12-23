@@ -77,6 +77,8 @@ internal static class CoinInteractionPatch
             nameof(Patches.CancelPlayerArmamentInvoke), BindingFlags.Static | BindingFlags.Public);
         MethodInfo playerCancelAll = typeof(Patches).GetMethod(
             nameof(Patches.CancelAllPlayerArmamentInvokes), BindingFlags.Static | BindingFlags.Public);
+        MethodInfo redirectDelay = typeof(Patches).GetMethod(
+            nameof(Patches.CoinRedirectDelay), BindingFlags.Static | BindingFlags.Public);
         List<CodeInstruction> rewritten = new List<CodeInstruction>(instructions);
 
         for (int i = 0; i < rewritten.Count; i++)
@@ -100,6 +102,21 @@ internal static class CoinInteractionPatch
                 TryGetCallbackName(rewritten, i, out string callback) &&
                 PlayerClockCallbacks.Contains(callback))
             {
+                if (callback == "ReflectRevolver" && redirectDelay != null)
+                {
+                    // The game emits ldstr, the delay and then Invoke. Replace the
+                    // delay with a call to CoinRedirectDelay so the configurable
+                    // value (default 0.5s) is used while Sandevistan is active.
+                    for (int j = i - 1; j >= 0 && j >= i - 4; j--)
+                    {
+                        if (rewritten[j].opcode == OpCodes.Ldc_R4)
+                        {
+                            rewritten[j].opcode = OpCodes.Call;
+                            rewritten[j].operand = redirectDelay;
+                            break;
+                        }
+                    }
+                }
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = playerInvoke;
                 RewrittenCallbacks++;

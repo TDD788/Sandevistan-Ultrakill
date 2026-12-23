@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.1.0 -- 2026-12-22
+
+### Added
+
+- Configurable cyberpsychosis ending: `Cyberpsychosis.KillOnEmpty` (default true = death) and `Cyberpsychosis.LockoutSeconds` (default 20, range 1-600) forced deactivation + cooldown.
+- Configurable coin redirect delay: `Combat.CoinRedirectDelaySeconds` (default 0.5, range 0-2, 0 = vanilla timing).
+- Improved enemy afterimage: larger snapshot budget, renderer rediscovery, frustum visibility, per-source material caching.
+
+### Changed
+
+- Version bumped to 3.1.0 across manifest, plugin, validator, and Thunderstore config.
+- `TrackConfigEntry` count 45 -> 48; Thorn `SettingKeys` stays 37 (new keys are hidden).
+
 ## 2.38.2 -- 2026-12-22
 
 ### Fixed

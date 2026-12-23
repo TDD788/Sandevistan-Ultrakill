@@ -8,12 +8,13 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 	private Camera _camera;
 	private GameObject _overlay;
 	private Material _material;
-	private Texture2D _noise;
+	private Texture2D _texture;
 	private MeshRenderer _renderer;
 
 	private Color _tint = new Color(0.2f, 0.98f, 1f, 1f);
 
-	private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+	private const int TexSize = 256;
+	private Color32[] _pixels;
 
 	private void Awake()
 	{
@@ -26,14 +27,23 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 			return;
 		}
 
-		_noise = CreateNoiseTexture();
+		_texture = new Texture2D(TexSize, TexSize, TextureFormat.RGBA32, false)
+		{
+			name = "SandevistanGlitchTexture",
+			wrapMode = TextureWrapMode.Repeat,
+			filterMode = FilterMode.Point,
+			hideFlags = HideFlags.HideAndDontSave
+		};
+		_pixels = new Color32[TexSize * TexSize];
+
 		_material = new Material(shader)
 		{
 			name = "SandevistanGlitchFilter",
 			renderQueue = 3500,
 			hideFlags = HideFlags.HideAndDontSave,
-			mainTexture = _noise
+			mainTexture = _texture
 		};
+
 		_overlay = GameObject.CreatePrimitive(PrimitiveType.Quad);
 		_overlay.name = "SandevistanGlitchOverlay";
 		_overlay.layer = FindCameraLayer(_camera);
@@ -54,7 +64,7 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 
 	public void Configure(bool active, float intensity)
 	{
-		if (_overlay == null || _material == null || _camera == null)
+		if (_overlay == null || _material == null || _camera == null || _texture == null)
 		{
 			return;
 		}
@@ -69,29 +79,111 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 			return;
 		}
 
-		// Ancla el overlay justo delante del cámara, rellenando el frustum.
 		float distance = _camera.nearClipPlane + Mathf.Max(0.01f, _camera.nearClipPlane * 0.02f);
 		float height = 2f * distance * Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
-		_overlay.transform.localPosition = Vector3.forward * distance;
+		Vector3 basePos = Vector3.forward * distance;
+
+		// Sacudida analógica + tracking VHS vertical.
+		float shake = intensity * 0.05f;
+		basePos += new Vector3(
+			Random.Range(-shake, shake),
+			Random.Range(-shake, shake) + Mathf.Sin(Time.unscaledTime * 19f) * intensity * 0.015f,
+			0f);
+		_overlay.transform.localPosition = basePos;
 		_overlay.transform.localScale = new Vector3(height * _camera.aspect, height, 1f);
 
-		// Glitch analógico: sacudida, parpadeo de dropout y frames de flash.
-		float shake = intensity * 0.06f;
-		_overlay.transform.localPosition += new Vector3(
-			Random.Range(-shake, shake),
-			Random.Range(-shake, shake),
-			0f);
+		// Generar textura de glitch estilo Edgerunners: scanlines, bloques digitales, aberración cromática.
+		GenerateTexture(intensity);
 
-		float pulse = 0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 5.6f + intensity * 36f);
-		float flicker = Random.value < intensity * 0.45f ? 0.05f : 1f;
-		if (Random.value < intensity * 0.12f)
+		float pulse = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 7.2f + intensity * 24f);
+		float flicker = 1f;
+		if (Random.value < intensity * 0.35f)
 		{
-			flicker = 1.35f; // frame de interferencia fuerte
+			flicker = Random.value < 0.5f ? 0.15f : 1.4f;
+		}
+		if (Random.value < intensity * 0.08f)
+		{
+			flicker = 0f; // dropout frame
 		}
 
 		float alpha = Mathf.Clamp01(intensity * pulse * flicker);
 		_material.SetColor("_Color", new Color(_tint.r, _tint.g, _tint.b, alpha));
-		_material.mainTextureOffset = new Vector2(Random.value, Random.value * 0.5f);
+		_material.mainTextureOffset = new Vector2(
+			Random.Range(0f, 0.05f) * intensity,
+			Time.unscaledTime * 0.05f % 1f);
+	}
+
+	private void GenerateTexture(float intensity)
+	{
+		// Fondo transparente.
+		for (int i = 0; i < _pixels.Length; i++)
+		{
+			_pixels[i] = new Color32(0, 0, 0, 0);
+		}
+
+		// Scanlines suaves.
+		for (int y = 0; y < TexSize; y++)
+		{
+			if (y % 3 != 0)
+			{
+				continue;
+			}
+			for (int x = 0; x < TexSize; x++)
+			{
+				_pixels[y * TexSize + x] = new Color32(0, 0, 0, (byte)(40 * intensity));
+			}
+		}
+
+		// Bloques de glitch digitales (desplazamiento horizontal + colores neón).
+		int blockCount = Mathf.RoundToInt(intensity * 14f);
+		for (int b = 0; b < blockCount; b++)
+		{
+			int bw = Random.Range(40, TexSize);
+			int bh = Random.Range(2, 12);
+			int bx = Random.Range(0, TexSize - bw);
+			int by = Random.Range(0, TexSize - bh);
+			Color32 c = Random.value < 0.5f
+				? new Color32(255, 40, 120, 180)
+				: new Color32(40, 220, 255, 180);
+			if (Random.value < 0.3f)
+			{
+				c = new Color32(255, 255, 255, 200);
+			}
+			for (int y = by; y < by + bh && y < TexSize; y++)
+			{
+				int rowOffset = Random.Range(-8, 9);
+				for (int x = 0; x < bw && x + rowOffset < TexSize; x++)
+				{
+					int idx = y * TexSize + Mathf.Clamp(x + rowOffset, 0, TexSize - 1);
+					_pixels[idx] = c;
+				}
+			}
+		}
+
+		// Aberración cromática: píxeles rojo/cian desplazados.
+		int chromaCount = Mathf.RoundToInt(intensity * 600f);
+		for (int i = 0; i < chromaCount; i++)
+		{
+			int x = Random.Range(0, TexSize);
+			int y = Random.Range(0, TexSize);
+			_pixels[y * TexSize + x] = Random.value < 0.5f
+				? new Color32(255, 0, 80, 160)
+				: new Color32(0, 200, 255, 160);
+		}
+
+		// Banda de tracking VHS.
+		int trackY = (int)(Time.unscaledTime * 40f) % TexSize;
+		for (int dy = 0; dy < 6; dy++)
+		{
+			int y = (trackY + dy) % TexSize;
+			for (int x = 0; x < TexSize; x++)
+			{
+				_pixels[y * TexSize + x] = new Color32(255, 255, 255, (byte)(60 * intensity));
+			}
+		}
+
+		_texture.SetPixels32(_pixels);
+		_texture.Apply(false);
 	}
 
 	private void OnDestroy()
@@ -104,9 +196,9 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		{
 			Destroy(_material);
 		}
-		if (_noise != null)
+		if (_texture != null)
 		{
-			Destroy(_noise);
+			Destroy(_texture);
 		}
 	}
 
@@ -117,42 +209,6 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		{
 			return layer;
 		}
-
-		for (int candidate = 0; candidate < 32; candidate++)
-		{
-			if ((camera.cullingMask & (1 << candidate)) != 0)
-			{
-				return candidate;
-			}
-		}
 		return 0;
-	}
-
-	private static Texture2D CreateNoiseTexture()
-	{
-		const int size = 64;
-		Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-		{
-			name = "SandevistanGlitchNoise",
-			filterMode = FilterMode.Point,
-			wrapMode = TextureWrapMode.Repeat,
-			hideFlags = HideFlags.HideAndDontSave
-		};
-
-		Color[] pixels = new Color[size * size];
-		for (int y = 0; y < size; y++)
-		{
-			// Bandes de escaneo para textura de VHS analógico.
-			float scanline = (y % 4 < 2) ? 0.18f : 0f;
-			for (int x = 0; x < size; x++)
-			{
-				float noise = Random.value;
-				float opacity = Mathf.Clamp01(0.3f + noise * 0.65f + scanline);
-				pixels[y * size + x] = new Color(opacity, opacity, opacity, opacity);
-			}
-		}
-		texture.SetPixels(pixels);
-		texture.Apply(false, true);
-		return texture;
 	}
 }

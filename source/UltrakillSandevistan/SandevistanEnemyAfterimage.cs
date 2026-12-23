@@ -84,11 +84,14 @@ internal sealed class SandevistanEnemyAfterimage
     private readonly Stack<Snapshot> _snapshotPool = new Stack<Snapshot>();
 
     private Transform _enemyRoot;
-    private Material _material;
+    private Material _defaultMaterial;
+    private readonly Dictionary<Material, Material> _materialCache = new Dictionary<Material, Material>();
     private Vector3 _lastEnemyPosition;
     private float _nextSampleTime;
     private bool _hasLastEnemyPosition;
     private bool _renderersDiscovered;
+    private float _lastRendererScanTime;
+    private const float RendererScanInterval = 1f;
     private bool _initialized;
     private bool _destroyed;
 
@@ -130,6 +133,11 @@ internal sealed class SandevistanEnemyAfterimage
         if (!_renderersDiscovered)
         {
             DiscoverRenderers();
+        }
+        else if (_sourceParts.Count == 0 ||
+            Time.unscaledTime - _lastRendererScanTime >= RendererScanInterval)
+        {
+            RediscoverRenderers();
         }
 
         if (!_enemyRoot.gameObject.activeInHierarchy)
@@ -193,16 +201,25 @@ internal sealed class SandevistanEnemyAfterimage
         _sourceParts.Clear();
         _enemyRoot = null;
 
-        if (_material != null)
+        foreach (Material material in _materialCache.Values)
         {
-            Object.Destroy(_material);
-            _material = null;
+            if (material != null)
+            {
+                Object.Destroy(material);
+            }
+        }
+        _materialCache.Clear();
+        if (_defaultMaterial != null)
+        {
+            Object.Destroy(_defaultMaterial);
+            _defaultMaterial = null;
         }
     }
 
     private void DiscoverRenderers()
     {
         _renderersDiscovered = true;
+        _lastRendererScanTime = Time.unscaledTime;
 
         foreach (Renderer renderer in _enemyRoot.GetComponentsInChildren<Renderer>(true))
         {
@@ -246,13 +263,54 @@ internal sealed class SandevistanEnemyAfterimage
         }
     }
 
+    private void RediscoverRenderers()
+    {
+        // Drop pooled snapshots built from the old renderer set so new parts are
+        // captured on the next sample.
+        foreach (Snapshot snapshot in _snapshotPool)
+        {
+            DestroySnapshot(snapshot);
+        }
+        _snapshotPool.Clear();
+        _sourceParts.Clear();
+        _renderersDiscovered = false;
+        DiscoverRenderers();
+    }
+
     private bool AnySourceRendererVisible()
     {
         foreach (SourcePart source in _sourceParts)
         {
-            if (source.Renderer != null && source.Renderer.isVisible)
+            if (source.Renderer == null || !source.Renderer.enabled ||
+                !source.Renderer.gameObject.activeInHierarchy)
+            {
+                continue;
+            }
+
+            if (source.Renderer.isVisible)
             {
                 return true;
+            }
+
+            // isVisible can lag for one frame or report false for renderers
+            // outside the frustum of the main camera; treat any renderer that
+            // intersects a live camera frustum as visible so trails do not stall.
+            Camera[] cameras = Camera.allCameras;
+            if (cameras.Length == 0)
+            {
+                return true;
+            }
+            foreach (Camera camera in cameras)
+            {
+                if (camera == null || !camera.enabled)
+                {
+                    continue;
+                }
+                Plane[] planes = GeometryUtility.CalculateFrustumPlanes(camera);
+                if (GeometryUtility.TestPlanesAABB(planes, source.Renderer.bounds))
+                {
+                    return true;
+                }
             }
         }
 
@@ -261,7 +319,7 @@ internal sealed class SandevistanEnemyAfterimage
 
     private void CaptureSnapshot(float now, SandevistanTrailSettings settings)
     {
-        if (_sourceParts.Count == 0 || !EnsureMaterial())
+        if (_sourceParts.Count == 0 || !EnsureDefaultMaterial())
         {
             return;
         }
@@ -335,6 +393,7 @@ internal sealed class SandevistanEnemyAfterimage
 
             // BakeMesh captures the current pose without exposing vertex or normal data.
             source.SkinnedRenderer.BakeMesh(part.BakedMesh, useScale: true);
+            part.BakedMesh.RecalculateBounds();
         }
         else
         {
@@ -371,8 +430,9 @@ internal sealed class SandevistanEnemyAfterimage
         int quality = Mathf.Clamp(settings.Quality, 1, 3);
         float qualitySnapshotScale = quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f;
         int maxSnapshots = Mathf.Clamp(Mathf.RoundToInt(settings.SnapshotCount), 1, 96);
-        // Dividing by eight avoids multiplying the full player pool by every active enemy.
-        maxSnapshots = Mathf.Clamp(Mathf.RoundToInt(maxSnapshots * qualitySnapshotScale) / 8, 2, 12);
+        // Keep a per-enemy budget that still produces a visible trail without
+        // multiplying the full player pool by every active enemy.
+        maxSnapshots = Mathf.Clamp(Mathf.RoundToInt(maxSnapshots * qualitySnapshotScale * 0.35f), 4, 24);
 
         if (_activeSnapshots.Count >= maxSnapshots)
         {
@@ -461,23 +521,41 @@ internal sealed class SandevistanEnemyAfterimage
 
     private void AssignMaterial(MeshRenderer snapshotRenderer, Renderer sourceRenderer)
     {
-        int materialCount = Mathf.Max(1, sourceRenderer.sharedMaterials.Length);
+        Material[] sourceMaterials = sourceRenderer.sharedMaterials;
+        int materialCount = Mathf.Max(1, sourceMaterials.Length);
         Material[] materials = new Material[materialCount];
         for (int i = 0; i < materials.Length; i++)
         {
-            materials[i] = _material;
+            Material sourceMaterial = i < sourceMaterials.Length ? sourceMaterials[i] : null;
+            materials[i] = GetSnapshotMaterial(sourceMaterial);
         }
 
         snapshotRenderer.sharedMaterials = materials;
     }
 
-    private bool EnsureMaterial()
+    private Material GetSnapshotMaterial(Material source)
     {
-        if (_material != null)
+        if (source == null)
         {
-            return true;
+            if (_defaultMaterial == null)
+            {
+                _defaultMaterial = CreateSnapshotMaterial(null);
+            }
+            return _defaultMaterial;
         }
 
+        if (_materialCache.TryGetValue(source, out Material cached) && cached != null)
+        {
+            return cached;
+        }
+
+        Material created = CreateSnapshotMaterial(source);
+        _materialCache[source] = created;
+        return created;
+    }
+
+    private Material CreateSnapshotMaterial(Material source)
+    {
         Shader shader = Shader.Find("Sprites/Default");
         if (shader == null)
         {
@@ -485,16 +563,31 @@ internal sealed class SandevistanEnemyAfterimage
         }
         if (shader == null)
         {
-            return false;
+            return null;
         }
 
-        _material = new Material(shader)
+        Material material = new Material(shader)
         {
             name = "SandevistanEnemyAfterimageMaterial",
             hideFlags = HideFlags.HideAndDontSave,
             renderQueue = 3000
         };
-        return true;
+        if (source != null && source.mainTexture != null)
+        {
+            material.mainTexture = source.mainTexture;
+        }
+        return material;
+    }
+
+    private bool EnsureDefaultMaterial()
+    {
+        if (_defaultMaterial != null)
+        {
+            return true;
+        }
+
+        _defaultMaterial = CreateSnapshotMaterial(null);
+        return _defaultMaterial != null;
     }
 
     private void UpdateSnapshots(float now, SandevistanTrailSettings settings)
