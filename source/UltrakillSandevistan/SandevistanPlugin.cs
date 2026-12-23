@@ -269,6 +269,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private readonly Dictionary<GameObject, float> _cyberHallucinationBorn = new Dictionary<GameObject, float>();
 	private Material _cyberHallucinationMaterial;
 	private float _nextCyberHallucinationTime;
+	private Type _v2Type;
+	private Assembly _gameAssembly;
+	private Transform _v2ModelTemplate;
+	private readonly List<(object Enemy, Material[][] Originals, float Born)> _skinnedEnemies = new();
+	private float _nextEnemySkinTime;
 
 	private Camera _playerCamera;
 
@@ -2498,6 +2503,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			if (assembly.GetName().Name == "Assembly-CSharp")
 			{
 				gameAssembly = assembly;
+				_gameAssembly = assembly;
 				break;
 			}
 		}
@@ -3748,28 +3754,19 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void UpdateCyberHallucinations()
 	{
-		// Spawn hallucinated V2 ghosts during cyberpsychosis: glitched (black
-		// cloud) copies of the player model, like the King/Avida hallucinations.
-		if (!_cyberpsychosisActive || _playerModelRoot == null || _player == null)
+		// Hallucinaciones de la entidad V2 (el jugador es V1): copias estáticas del
+		// modelo V2 con material negro-nublado al estilo King/Avida de Edgerunners.
+		// A veces un enemigo aleatorio recibe la skin V2 sin tocar su IA ni lógica.
+		if (!_cyberpsychosisActive)
 		{
-			// Fade out and destroy any leftover ghosts once cyberpsychosis ends.
-			for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
-			{
-				GameObject ghost = _cyberHallucinations[i];
-				if (ghost == null)
-				{
-					_cyberHallucinations.RemoveAt(i);
-					_cyberHallucinationBorn.Remove(ghost);
-					continue;
-				}
-				UnityEngine.Object.Destroy(ghost);
-				_cyberHallucinations.RemoveAt(i);
-				_cyberHallucinationBorn.Remove(ghost);
-			}
+			DestroyRemainingHallucinations();
+			RestoreSkinnedEnemies();
 			return;
 		}
 
-		// Fade and destroy aged ghosts.
+		EnsureV2Template();
+
+		// Desvanecer y destruir alucinaciones envejecidas.
 		for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
 		{
 			GameObject ghost = _cyberHallucinations[i];
@@ -3781,7 +3778,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 			float born = _cyberHallucinationBorn.TryGetValue(ghost, out float b) ? b : Time.unscaledTime;
 			float age = Time.unscaledTime - born;
-			const float lifetime = 2.2f;
+			const float lifetime = 2.6f;
 			if (age >= lifetime)
 			{
 				UnityEngine.Object.Destroy(ghost);
@@ -3790,41 +3787,40 @@ public class SandevistanPlugin : BaseUnityPlugin
 				continue;
 			}
 			float t = age / lifetime;
-			float alpha = Mathf.Lerp(0.55f, 0f, t * t);
+			float alpha = Mathf.Lerp(0.6f, 0f, t * t);
+			Material mat = GetCyberHallucinationMaterial();
 			foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>(true))
 			{
-				if (r == null) continue;
-				foreach (Material m in r.sharedMaterials)
+				if (r == null || mat == null) continue;
+				Material[] mats = r.sharedMaterials;
+				for (int m = 0; m < mats.Length; m++)
 				{
-					if (m != null && m.HasProperty("_Color"))
-					{
-						Color c = m.GetColor("_Color");
-						c.a = alpha;
-						m.SetColor("_Color", c);
-					}
+					mats[m] = mat;
 				}
+				r.sharedMaterials = mats;
+				Color c = mat.GetColor("_Color");
+				c.a = alpha;
+				mat.SetColor("_Color", c);
 			}
-			// Glitch jitter.
-			ghost.transform.position += new Vector3(
-				Mathf.Sin(Time.unscaledTime * 37f + i) * 0.004f,
-				0f,
-				Mathf.Cos(Time.unscaledTime * 41f + i) * 0.004f);
 		}
+
+		// Mantener skins temporales de enemigos.
+		UpdateSkinnedEnemies();
 
 		if (Time.unscaledTime < _nextCyberHallucinationTime)
 		{
 			return;
 		}
-		_nextCyberHallucinationTime = Time.unscaledTime + UnityEngine.Random.Range(0.9f, 1.6f);
+		_nextCyberHallucinationTime = Time.unscaledTime + UnityEngine.Random.Range(1.0f, 1.8f);
 
-		if (_playerModelRoot == null)
+		if (_v2ModelTemplate == null)
 		{
 			return;
 		}
 		try
 		{
-			GameObject ghost = UnityEngine.Object.Instantiate(_playerModelRoot.gameObject);
-			ghost.name = "SandevistanCyberHallucination";
+			GameObject ghost = UnityEngine.Object.Instantiate(_v2ModelTemplate.gameObject);
+			ghost.name = "SandevistanV2Hallucination";
 			foreach (MonoBehaviour mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
 			{
 				if (mb != null) mb.enabled = false;
@@ -3847,18 +3843,188 @@ public class SandevistanPlugin : BaseUnityPlugin
 				r.receiveShadows = false;
 			}
 			Vector3 offset = new Vector3(
-				UnityEngine.Random.Range(-3.5f, 3.5f),
+				UnityEngine.Random.Range(-4f, 4f),
 				0f,
-				UnityEngine.Random.Range(-3.5f, 3.5f));
-			ghost.transform.position = _player.transform.position + offset;
-			ghost.transform.rotation = _player.transform.rotation;
-			ghost.transform.localScale = _playerModelRoot.localScale * UnityEngine.Random.Range(0.92f, 1.08f);
+				UnityEngine.Random.Range(-4f, 4f));
+			ghost.transform.position = _player != null ? _player.transform.position + offset : Vector3.zero;
+			ghost.transform.rotation = Quaternion.identity;
+			ghost.transform.localScale = _v2ModelTemplate.localScale * UnityEngine.Random.Range(0.95f, 1.05f);
+			// Estática: no se mueve ni rota; solo parpadea y se desvanece.
 			_cyberHallucinations.Add(ghost);
 			_cyberHallucinationBorn[ghost] = Time.unscaledTime;
 		}
 		catch
 		{
-			// Best effort: never crash the update loop.
+			// Best effort: nunca romper el bucle de update.
+		}
+
+		QuizásSkinEnemigoAleatorio();
+	}
+
+	private void DestroyRemainingHallucinations()
+	{
+		for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
+		{
+			GameObject ghost = _cyberHallucinations[i];
+			if (ghost != null)
+			{
+				UnityEngine.Object.Destroy(ghost);
+			}
+			_cyberHallucinations.RemoveAt(i);
+			_cyberHallucinationBorn.Remove(ghost);
+		}
+	}
+
+	private void EnsureV2Template()
+	{
+		if (_v2ModelTemplate != null || _gameAssembly == null)
+		{
+			return;
+		}
+		if (_v2Type == null)
+		{
+			_v2Type = _gameAssembly.GetType("ULTRAKILL.V2")
+				?? FindTypeBySimpleName(_gameAssembly, "V2");
+		}
+		if (_v2Type == null)
+		{
+			return;
+		}
+		try
+		{
+			UnityEngine.Object v2 = UnityEngine.Object.FindObjectOfType(_v2Type);
+			if (v2 != null && v2 is UnityEngine.Component comp && comp.transform != null)
+			{
+				_v2ModelTemplate = comp.transform.root;
+			}
+		}
+		catch
+		{
+			// Best effort.
+		}
+	}
+
+	private void QuizásSkinEnemigoAleatorio()
+	{
+		if (Time.unscaledTime < _nextEnemySkinTime)
+		{
+			return;
+		}
+		_nextEnemySkinTime = Time.unscaledTime + UnityEngine.Random.Range(3f, 6f);
+		if (_gameAssembly == null || _cyberHallucinationMaterial == null)
+		{
+			return;
+		}
+		try
+		{
+			Type enemyTrackerType = _gameAssembly.GetType("ULTRAKILL.EnemyTracker")
+				?? FindTypeBySimpleName(_gameAssembly, "EnemyTracker");
+			if (enemyTrackerType == null) return;
+			var instanceProp = enemyTrackerType.GetProperty("Instance",
+				BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy);
+			if (instanceProp == null) return;
+			object tracker = instanceProp.GetValue(null);
+			if (tracker == null) return;
+			var getEnemies = enemyTrackerType.GetMethod("GetCurrentEnemies",
+				BindingFlags.Public | BindingFlags.Instance);
+			if (getEnemies == null) return;
+			var enemies = getEnemies.Invoke(tracker, null) as System.Collections.IList;
+			if (enemies == null || enemies.Count == 0) return;
+			int attempts = 0;
+			UnityEngine.Component chosen = null;
+			while (attempts < 8)
+			{
+				int idx = UnityEngine.Random.Range(0, enemies.Count);
+				chosen = enemies[idx] as UnityEngine.Component;
+				attempts++;
+				if (chosen == null || chosen.transform == null) continue;
+				if (!IsEnemySkinned(chosen)) break;
+				chosen = null;
+			}
+			if (chosen == null) return;
+			Renderer[] renderers = chosen.GetComponentsInChildren<Renderer>(true);
+			Material[][] originals = new Material[renderers.Length][];
+			for (int i = 0; i < renderers.Length; i++)
+			{
+				originals[i] = renderers[i] != null
+					? (Material[])renderers[i].sharedMaterials.Clone()
+					: null;
+			}
+			ApplyMaterialToRenderers(renderers);
+			_skinnedEnemies.Add((chosen, originals, Time.unscaledTime));
+		}
+		catch
+		{
+			// Best effort.
+		}
+	}
+
+	private bool IsEnemySkinned(UnityEngine.Component comp)
+	{
+		if (comp == null || comp.transform == null) return false;
+		for (int i = 0; i < _skinnedEnemies.Count; i++)
+		{
+			object enemy = _skinnedEnemies[i].Enemy;
+			UnityEngine.Component ec = enemy as UnityEngine.Component;
+			if (ec != null && ec.transform == comp.transform)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void ApplyMaterialToRenderers(Renderer[] renderers)
+	{
+		if (renderers == null || _cyberHallucinationMaterial == null) return;
+		Material mat = _cyberHallucinationMaterial;
+		foreach (Renderer r in renderers)
+		{
+			if (r == null) continue;
+			Material[] mats = r.sharedMaterials;
+			for (int i = 0; i < mats.Length; i++)
+			{
+				mats[i] = mat;
+			}
+			r.sharedMaterials = mats;
+			r.shadowCastingMode = ShadowCastingMode.Off;
+			r.receiveShadows = false;
+		}
+	}
+
+	private void UpdateSkinnedEnemies()
+	{
+		const float skinDuration = 5f;
+		for (int i = _skinnedEnemies.Count - 1; i >= 0; i--)
+		{
+			if (Time.unscaledTime - _skinnedEnemies[i].Born >= skinDuration)
+			{
+				RestoreEnemySkin(_skinnedEnemies[i]);
+				_skinnedEnemies.RemoveAt(i);
+			}
+		}
+	}
+
+	private void RestoreSkinnedEnemies()
+	{
+		while (_skinnedEnemies.Count > 0)
+		{
+			RestoreEnemySkin(_skinnedEnemies[0]);
+			_skinnedEnemies.RemoveAt(0);
+		}
+	}
+
+	private void RestoreEnemySkin((object Enemy, Material[][] Originals, float Born) entry)
+	{
+		if (entry.Enemy == null || entry.Originals == null) return;
+		UnityEngine.Component comp = entry.Enemy as UnityEngine.Component;
+		if (comp == null) return;
+		Renderer[] renderers = comp.GetComponentsInChildren<Renderer>(true);
+		int n = Mathf.Min(renderers.Length, entry.Originals.Length);
+		for (int i = 0; i < n; i++)
+		{
+			if (renderers[i] == null || entry.Originals[i] == null) continue;
+			renderers[i].sharedMaterials = entry.Originals[i];
 		}
 	}
 
@@ -3879,7 +4045,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			hideFlags = HideFlags.HideAndDontSave,
 			renderQueue = 3000
 		};
-		_cyberHallucinationMaterial.SetColor("_Color", new Color(0.02f, 0.02f, 0.05f, 0.55f));
+		_cyberHallucinationMaterial.SetColor("_Color", new Color(0.02f, 0.02f, 0.05f, 0.6f));
 		return _cyberHallucinationMaterial;
 	}
 
