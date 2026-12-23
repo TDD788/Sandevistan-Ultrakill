@@ -3792,18 +3792,14 @@ public class SandevistanPlugin : BaseUnityPlugin
 				_cyberHallucinationBorn.Remove(ghost);
 				continue;
 			}
+			// Acumulables: no se destruyen por edad; se apilan mientras dura la
+			// cyberpsychosis y se limpian solo al finalizarla.
 			float born = _cyberHallucinationBorn.TryGetValue(ghost, out float b) ? b : Time.unscaledTime;
 			float age = Time.unscaledTime - born;
-			const float lifetime = 2.6f;
-			if (age >= lifetime)
-			{
-				UnityEngine.Object.Destroy(ghost);
-				_cyberHallucinations.RemoveAt(i);
-				_cyberHallucinationBorn.Remove(ghost);
-				continue;
-			}
-			float t = age / lifetime;
-			float alpha = Mathf.Lerp(0.6f, 0f, t * t);
+			// Fade-in inicial, luego opacidad estable para que se acumulen.
+			float alpha = age < 0.35f
+				? Mathf.Lerp(0f, 0.6f, age / 0.35f)
+				: 0.6f;
 			Material mat = GetCyberHallucinationMaterial();
 			foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>(true))
 			{
