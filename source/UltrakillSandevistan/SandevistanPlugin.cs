@@ -3889,30 +3889,39 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void EnsureV2Template()
 	{
-		if (_v2ModelTemplate != null || _gameAssembly == null)
+		if (_v2ModelTemplate != null)
 		{
 			return;
 		}
-		if (_v2Type == null)
+		// Intentar V2 primero.
+		if (_gameAssembly != null)
 		{
-			_v2Type = _gameAssembly.GetType("ULTRAKILL.V2")
-				?? FindTypeBySimpleName(_gameAssembly, "V2");
-		}
-		if (_v2Type == null)
-		{
-			return;
-		}
-		try
-		{
-			UnityEngine.Object v2 = UnityEngine.Object.FindObjectOfType(_v2Type);
-			if (v2 != null && v2 is UnityEngine.Component comp && comp.transform != null)
+			if (_v2Type == null)
 			{
-				_v2ModelTemplate = comp.transform.root;
+				_v2Type = _gameAssembly.GetType("ULTRAKILL.V2")
+					?? FindTypeBySimpleName(_gameAssembly, "V2");
+			}
+			if (_v2Type != null)
+			{
+				try
+				{
+					UnityEngine.Object v2 = UnityEngine.Object.FindObjectOfType(_v2Type);
+					if (v2 != null && v2 is UnityEngine.Component comp && comp.transform != null)
+					{
+						_v2ModelTemplate = comp.transform.root;
+					}
+				}
+				catch
+				{
+					// Best effort.
+				}
 			}
 		}
-		catch
+		// Fallback: si no hay V2 en escena, usar el modelo del jugador (V1)
+		// para que el sistema de alucinaciones funcione siempre.
+		if (_v2ModelTemplate == null && _playerModelRoot != null)
 		{
-			// Best effort.
+			_v2ModelTemplate = _playerModelRoot;
 		}
 	}
 
