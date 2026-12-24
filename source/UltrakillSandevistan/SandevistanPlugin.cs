@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using BepInEx;
@@ -13,7 +14,7 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.2.0")]
+[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.2.2")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
@@ -22,7 +23,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "3.2.0";
+	public const string PluginVersion = "3.2.2";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;
@@ -477,7 +478,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			// Use BepInEx ConfigFile so Configgy can see/edit settings, while our custom menu still works.
 			SandevistanConfig.Initialize(Config);
-			_configExistedAtStartup = File.Exists(SandevistanConfig.FilePath);
+			_configExistedAtStartup = HasExistingConfigValues(SandevistanConfig.FilePath);
 		}
 		catch (Exception exception)
 		{
@@ -520,9 +521,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			new ConfigDescription("Time required to fully recharge the energy reserve.", new AcceptableValueRange<float>(1f, 120f)));
 		_trailInterval = SandevistanConfig.Bind<float>("Trail", "SampleInterval", 0.03f,
 			new ConfigDescription("Real-time interval between afterimage samples, in seconds.", new AcceptableValueRange<float>(0.02f, 0.2f)));
-		_fadeDuration = SandevistanConfig.Bind<float>("Trail", "AfterimageLifetime", 0.5f,
-			new ConfigDescription("How long each afterimage remains visible, in seconds.", new AcceptableValueRange<float>(0.08f, 1.5f)));
-		_maxGhosts = SandevistanConfig.Bind<int>("Trail", "AfterimageCount", 40,
+		_fadeDuration = SandevistanConfig.Bind<float>("Trail", "AfterimageLifetime", 1.2f,
+			new ConfigDescription("How long each afterimage remains visible, in seconds.", new AcceptableValueRange<float>(0.08f, 2f)));
+		_maxGhosts = SandevistanConfig.Bind<int>("Trail", "AfterimageCount", 96,
 			new ConfigDescription("Maximum number of simultaneous afterimages before older snapshots are reused.", new AcceptableValueRange<int>(1, 150)));
 		_ghostSpacing = SandevistanConfig.Bind<float>("Trail", "AfterimageSpacing", 0.2f,
 			new ConfigDescription("Minimum player travel distance before another afterimage is created.", new AcceptableValueRange<float>(0.05f, 2f)));
@@ -556,8 +557,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_trailColor6 = SandevistanConfig.Bind<string>("Trail", "Color6", "#00FFFF", "Sixth afterimage gradient color (hex).");
 		_visualPreset = SandevistanConfig.Bind<string>("Trail", "VisualPreset", "Media", "Visual preset profile: Minima, Media, Alta, EdgeRunners.");
 		_glitchChromaticAberration = SandevistanConfig.Bind<bool>("Visuals", "GlitchChromaticAberration", false, "Split RGB channels on screen edges while Sandevistan is active.");
-		_chromaticAberrationIntensity = SandevistanConfig.Bind<float>("Visuals", "ChromaticAberrationIntensity", 0.4f, new ConfigDescription("Strength of the chromatic split.", new AcceptableValueRange<float>(0f, 1f)));
-		_screenTearIntensity = SandevistanConfig.Bind<float>("Visuals", "ScreenTearIntensity", 0.3f, new ConfigDescription("Amount of horizontal screen tearing during activation.", new AcceptableValueRange<float>(0f, 1f)));
+		_chromaticAberrationIntensity = SandevistanConfig.Bind<float>("Visuals", "ChromaticAberrationIntensity", 0.2f, new ConfigDescription("Strength of the chromatic split.", new AcceptableValueRange<float>(0f, 1f)));
+		_screenTearIntensity = SandevistanConfig.Bind<float>("Visuals", "ScreenTearIntensity", 0.15f, new ConfigDescription("Amount of horizontal screen tearing during activation.", new AcceptableValueRange<float>(0f, 1f)));
 		_afterimageTrailMultiplier = SandevistanConfig.Bind<float>("Visuals", "AfterimageTrailMultiplier", 1f, new ConfigDescription("Multiplies how far afterimages stretch from the player path.", new AcceptableValueRange<float>(0.5f, 3f)));
 		_sfxVolume = SandevistanConfig.Bind<float>("Audio", "Volume", 0.8f,
 			new ConfigDescription("Volume of activation, deactivation, and active-loop sounds.", new AcceptableValueRange<float>(0f, 1f)));
@@ -587,6 +588,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_maxHallucinations = SandevistanConfig.Bind<int>("Cyberpsychosis", "MaxHallucinations", 12,
 			new ConfigDescription("Most standing visions at once; the oldest is replaced.", new AcceptableValueRange<int>(1, 20)));
 		MigrateLegacyConfig();
+		string normalizedPreset = NormalizeVisualPresetName(_visualPreset.Value);
+		if (_visualPreset.Value != normalizedPreset)
+		{
+			_visualPreset.Value = normalizedPreset;
+		}
 		// Older configs saved Y as the activation key, which is now the menu key.
 		if (_toggleKey.Value == _configMenuKey.Value)
 		{
@@ -636,7 +642,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("TrailColor4", _trailColor4, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor5", _trailColor5, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor6", _trailColor6, ApplyVisualSettings);
-		TrackConfigEntry("VisualPreset", _visualPreset, ApplyVisualSettings);
+		TrackConfigEntry("VisualPreset", _visualPreset, ApplySelectedVisualPreset);
 		TrackConfigEntry("SfxVolume", _sfxVolume, ApplyAudioSettings);
 		TrackConfigEntry("ActivationFlashIntensity", _activationFlashIntensity);
 		TrackConfigEntry("CameraFov", _cameraFovIntensity);
@@ -686,12 +692,130 @@ public class SandevistanPlugin : BaseUnityPlugin
 	}
 
 
+	private static bool HasExistingConfigValues(string configPath)
+	{
+		if (string.IsNullOrEmpty(configPath) || !File.Exists(configPath))
+		{
+			return false;
+		}
+
+		try
+		{
+			foreach (string rawLine in File.ReadAllLines(configPath))
+			{
+				string line = rawLine.Trim();
+				if (line.Length > 0
+					&& !line.StartsWith("#", StringComparison.Ordinal)
+					&& !line.StartsWith(";", StringComparison.Ordinal)
+					&& line[0] != '['
+					&& line.IndexOf('=') > 0)
+				{
+					return true;
+				}
+			}
+		}
+		catch (Exception exception)
+		{
+			Debug.LogWarning("[Sandevistan] Could not inspect the existing config file: " + exception.Message);
+		}
+
+		return false;
+	}
+
 	private void MigrateLegacyConfig()
 	{
-		// El mod ahora usa su propio archivo Sandevistan.cfg junto al DLL.
-		// No hay migración desde el antiguo .cfg de BepInEx: SandevistanConfig.Load()
-		// ya se encarga de agregar nuevas variables y purgar obsoletas.
-		// Se conserva el método por compatibilidad de llamadas.
+		if (_configExistedAtStartup)
+		{
+			return;
+		}
+
+		try
+		{
+			string currentConfigPath = SandevistanConfig.FilePath;
+			if (string.IsNullOrEmpty(currentConfigPath))
+			{
+				return;
+			}
+
+			string configDirectory = Path.GetDirectoryName(currentConfigPath);
+			if (string.IsNullOrEmpty(configDirectory))
+			{
+				return;
+			}
+
+			string legacyPath = Path.Combine(configDirectory, "com.example.ultrakill.sandevistan.cfg");
+			if (!File.Exists(legacyPath))
+			{
+				return;
+			}
+			string section = null;
+			int imported = 0;
+			int skipped = 0;
+			foreach (string rawLine in File.ReadAllLines(legacyPath))
+			{
+				string line = rawLine.Trim();
+				if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)
+					|| line.StartsWith(";", StringComparison.Ordinal))
+				{
+					continue;
+				}
+
+				if (line[0] == '[' && line[line.Length - 1] == ']')
+				{
+					section = line.Substring(1, line.Length - 2).Trim();
+					continue;
+				}
+
+				int separator = line.IndexOf('=');
+				if (separator <= 0 || string.IsNullOrEmpty(section))
+				{
+					continue;
+				}
+
+				string key = line.Substring(0, separator).Trim();
+				string value = line.Substring(separator + 1).Trim();
+				string targetKey = key;
+
+				// These names were used by older published configs.
+				if (section == "Enemies" && key == "SandevistanEnabled")
+				{
+					targetKey = "EnemySandevistanEnabled";
+				}
+				else if (section == "Cyberpsychosis" && key == "PlayerSpeedRatio")
+				{
+					targetKey = "CyberpsychosisPlayerSpeed";
+				}
+
+				if (section == "Trail" && key == "AfterimageScale"
+					&& float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float oldScale))
+				{
+					float linearScale = Mathf.Clamp(oldScale * oldScale / 9f, 0.1f, 3f);
+					value = linearScale.ToString("R", CultureInfo.InvariantCulture);
+				}
+
+				if (SandevistanConfig.TrySetFromString(section, targetKey, value))
+				{
+					imported++;
+				}
+				else
+				{
+					skipped++;
+				}
+			}
+
+			if (imported > 0)
+			{
+				Logger.LogInfo("Imported " + imported + " compatible settings from legacy config; skipped " + skipped + ". The original file was preserved.");
+			}
+			else
+			{
+				Logger.LogWarning("Found the legacy Sandevistan config, but no compatible values could be imported. The original file was preserved.");
+			}
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Legacy Sandevistan config could not be imported: " + exception.Message + ". The current config will use defaults; the original file was preserved.");
+		}
 	}
 
 	private bool _suppressConfigCallbacks;
@@ -700,11 +824,13 @@ public class SandevistanPlugin : BaseUnityPlugin
 	{
 		entry.SettingChanged += value =>
 		{
+			// Always refresh Thorn's displayed value, including values changed by a preset.
+			// Suppression only prevents recursive runtime callbacks while applying a preset.
+			SandevistanSettingsModule.SyncFromSandevistanConfig(key, value);
 			if (_suppressConfigCallbacks)
 			{
 				return;
 			}
-			SandevistanSettingsModule.SyncFromSandevistanConfig(key, value);
 			onChanged?.Invoke();
 		};
 	}
@@ -864,19 +990,56 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 	}
 
-	private void ApplyVisualSettings()
+	private static string NormalizeVisualPresetName(string preset)
 	{
-		// Apply preset silently first so it doesn't re-trigger callbacks (infinite recursion).
+		switch (preset)
+		{
+			case "Minimal":
+			case "Low":
+				return "Minima";
+			case "Balanced":
+			case "Medium":
+				return "Media";
+			case "High":
+			case "Ultra":
+				return "Alta";
+			case "Cyberpsycho":
+				return "EdgeRunners";
+			case "Minima":
+			case "Media":
+			case "Alta":
+			case "EdgeRunners":
+				return preset;
+			default:
+				return "Media";
+		}
+	}
+
+	private void ApplySelectedVisualPreset()
+	{
+		bool previousSuppression = _suppressConfigCallbacks;
 		_suppressConfigCallbacks = true;
 		try
 		{
-			ApplyVisualPreset(_visualPreset.Value);
+			string preset = NormalizeVisualPresetName(_visualPreset.Value);
+			if (_visualPreset.Value != preset)
+			{
+				_visualPreset.Value = preset;
+			}
+			ApplyVisualPreset(preset);
 		}
 		finally
 		{
-			_suppressConfigCallbacks = false;
+			_suppressConfigCallbacks = previousSuppression;
 		}
 
+		ApplyVisualSettings();
+	}
+
+	private void ApplyVisualSettings()
+	{
+		// Presets are applied only when the preset itself changes. Reapplying one
+		// here would overwrite every manual visual adjustment on the next edit.
 		Palette[0] = ParseColor(_trailColor1.Value, new Color(1f, 0.96f, 0.37f, 1f));
 		Palette[1] = ParseColor(_trailColor2.Value, new Color(0.24f, 1f, 0.43f, 1f));
 		Palette[2] = ParseColor(_trailColor3.Value, new Color(0.09f, 0.78f, 1f, 1f));
@@ -888,7 +1051,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			Enabled = _visualsEnabled.Value && _afterimagesEnabled.Value,
 			SampleInterval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f),
-			Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 1.5f),
+			Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 2f),
 			SnapshotCount = Mathf.Clamp(_maxGhosts.Value, 1, 150),
 			Spacing = Mathf.Clamp(_ghostSpacing.Value, 0.05f, 2f),
 			Opacity = Mathf.Clamp01(_ghostOpacity.Value),
@@ -923,27 +1086,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	/// </summary>
 	private void ApplyVisualPreset(string preset)
 	{
-		// Alias de nombres viejos para no romper configs existentes.
-		switch (preset)
-		{
-			case "Minimal":
-			case "Low":
-				preset = "Minima";
-				break;
-			case "Balanced":
-			case "Medium":
-				preset = "Media";
-				break;
-			case "High":
-			case "Ultra":
-				preset = "Alta";
-				break;
-			case "Cyberpsycho":
-			case "EdgeRunners":
-				preset = "EdgeRunners";
-				break;
-		}
-
+		preset = NormalizeVisualPresetName(preset);
 		switch (preset)
 		{
 			case "Minima":
@@ -966,8 +1109,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 			case "Alta":
 				_trailInterval.Value = 0.025f;
-				_fadeDuration.Value = 0.9f;
-				_maxGhosts.Value = 70;
+				_fadeDuration.Value = 1.6f;
+				_maxGhosts.Value = 120;
 				_ghostSpacing.Value = 0.12f;
 				_ghostOpacity.Value = 0.85f;
 				_ghostIntensity.Value = 2f;
@@ -984,8 +1127,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 			case "EdgeRunners":
 				// EdgeRunners: máximo detalle visual y efectos especiales.
-				_trailInterval.Value = 0.015f;
-				_fadeDuration.Value = 1.4f;
+				_trailInterval.Value = 0.02f;
+				_fadeDuration.Value = 2f;
 				_maxGhosts.Value = 150;
 				_ghostSpacing.Value = 0.05f;
 				_ghostOpacity.Value = 1f;
@@ -994,7 +1137,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 				_ghostFadeDistance.Value = 100f;
 				_ghostScale.Value = 1.3f;
 				_visualQuality.Value = 4;
-				_temporalFilterStrength.Value = 0.55f;
+				_temporalFilterStrength.Value = 0.5f;
 				_glitchChromaticAberration.Value = true;
 				_chromaticAberrationIntensity.Value = 0.9f;
 				_screenTearIntensity.Value = 0.8f;
@@ -1004,8 +1147,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "Media":
 			default:
 				_trailInterval.Value = 0.03f;
-				_fadeDuration.Value = 0.5f;
-				_maxGhosts.Value = 40;
+				_fadeDuration.Value = 1.2f;
+				_maxGhosts.Value = 96;
 				_ghostSpacing.Value = 0.2f;
 				_ghostOpacity.Value = 0.9f;
 				_ghostIntensity.Value = 1.6f;
@@ -3659,14 +3802,18 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 
 		int quality = Mathf.Clamp(_visualQuality.Value, 1, 4);
-		float qualityIntervalScale = quality == 1 ? 1.35f : quality == 4 ? 0.55f : quality == 3 ? 0.78f : 1f;
-		float interval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f) *
-			qualityIntervalScale * Mathf.Lerp(1f, 0.65f, speedFactor);
-		_nextGhostTime = now + interval;
-
 		int maxGhosts = Mathf.Clamp(_maxGhosts.Value, 1, 150);
 		maxGhosts = Mathf.RoundToInt(maxGhosts * (quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f));
-		maxGhosts = Mathf.Clamp(maxGhosts, 1, 96);
+		maxGhosts = Mathf.Clamp(maxGhosts, 1, 150);
+
+		float lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 2f);
+		float qualityIntervalScale = quality == 1 ? 1.35f : quality == 4 ? 0.55f : quality == 3 ? 0.78f : 1f;
+		float requestedInterval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f) *
+			qualityIntervalScale * Mathf.Lerp(1f, 0.65f, speedFactor);
+		// Do not sample faster than the configured pool can retain for the full
+		// lifetime; otherwise fast movement would recycle echoes before they fade.
+		float interval = Mathf.Max(requestedInterval, lifetime / maxGhosts);
+		_nextGhostTime = now + interval;
 		// Full: recycle the oldest so the trail never gaps right behind the player.
 		while (_activeGhosts.Count >= maxGhosts)
 		{
@@ -3690,7 +3837,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 		CaptureGhost(snapshot, position, _player.transform.rotation);
 		snapshot.SpawnedAt = Time.unscaledTime;
-		snapshot.Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 1.5f);
+		snapshot.Lifetime = lifetime;
 		snapshot.MotionIntensity = speedFactor;
 		snapshot.BaseScale = snapshot.Root.transform.localScale.x;
 		snapshot.Root.SetActive(true);
@@ -4118,18 +4265,60 @@ public class SandevistanPlugin : BaseUnityPlugin
 		try
 		{
 			string directoryName = Path.GetDirectoryName(((BaseUnityPlugin)this).Info.Location);
-			string path = Path.Combine(directoryName, fileName);
-			if (File.Exists(path))
+			if (string.IsNullOrEmpty(directoryName))
 			{
-				return File.ReadAllBytes(path);
+				Logger.LogWarning("Could not resolve the plugin directory for audio asset " + fileName + ".");
+				return null;
 			}
-			Logger.LogWarning("Audio asset not found next to the plugin: " + path);
+
+			string[] candidates =
+			{
+				Path.Combine(directoryName, fileName),
+				Path.Combine(directoryName, "assets", fileName)
+			};
+			bool found = false;
+			foreach (string path in candidates)
+			{
+				if (!File.Exists(path))
+				{
+					continue;
+				}
+
+				found = true;
+				byte[] data = File.ReadAllBytes(path);
+				if (IsGitLfsPointer(data))
+				{
+					Logger.LogError("Audio asset is a Git LFS pointer instead of WAV data: " + path + ". Restore the real audio file before installing the mod.");
+					continue;
+				}
+				if (data.Length < 12 ||
+					Encoding.ASCII.GetString(data, 0, 4) != "RIFF" ||
+					Encoding.ASCII.GetString(data, 8, 4) != "WAVE")
+				{
+					Logger.LogWarning("Audio asset is not a RIFF/WAVE file: " + path);
+					continue;
+				}
+				Logger.LogInfo("Loaded audio asset: " + path);
+				return data;
+			}
+
+			if (!found)
+			{
+				Logger.LogWarning("Audio asset not found next to the plugin or in its assets directory: " + fileName);
+			}
 		}
 		catch (Exception exception)
 		{
 			Logger.LogWarning("Could not read audio asset " + fileName + ": " + exception.Message);
 		}
 		return null;
+	}
+
+	private static bool IsGitLfsPointer(byte[] data)
+	{
+		const string marker = "version https://git-lfs.github.com/spec/v1";
+		return data != null && data.Length >= marker.Length &&
+			Encoding.ASCII.GetString(data, 0, marker.Length) == marker;
 	}
 
 	private void DestroyAudioClips()
@@ -4164,55 +4353,127 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 	}
 
-	private AudioClip DecodeWav(byte[] array, string clipName)
+	private AudioClip DecodeWav(byte[] data, string clipName)
 	{
 		try
 		{
-			if (array == null || array.Length < 44 || array[0] != 82)
+			if (data == null || data.Length < 44 ||
+				Encoding.ASCII.GetString(data, 0, 4) != "RIFF" ||
+				Encoding.ASCII.GetString(data, 8, 4) != "WAVE")
 			{
 				return null;
 			}
-			int num = 0;
-			int num2 = 0;
-			int num3 = 0;
-			int num4 = -1;
-			int num5 = 0;
-			int num6 = 12;
-			while (num6 + 8 <= array.Length)
+
+			int audioFormat = 0;
+			int channels = 0;
+			int sampleRate = 0;
+			int bitsPerSample = 0;
+			int dataOffset = -1;
+			int dataLength = 0;
+			int chunkOffset = 12;
+			while (chunkOffset <= data.Length - 8)
 			{
-				string text = Encoding.ASCII.GetString(array, num6, 4);
-				int num7 = BitConverter.ToInt32(array, num6 + 4);
-				int num8 = num6 + 8;
-				if (text == "fmt ")
+				string chunkId = Encoding.ASCII.GetString(data, chunkOffset, 4);
+				int chunkSize = BitConverter.ToInt32(data, chunkOffset + 4);
+				int chunkDataOffset = chunkOffset + 8;
+				if (chunkSize < 0 || chunkSize > data.Length - chunkDataOffset)
 				{
-					num = BitConverter.ToUInt16(array, num8 + 2);
-					num2 = BitConverter.ToInt32(array, num8 + 4);
-					num3 = BitConverter.ToUInt16(array, num8 + 14);
+					return null;
 				}
-				else if (text == "data")
+
+				if (chunkId == "fmt ")
 				{
-					num4 = num8;
-					num5 = Mathf.Min(num7, array.Length - num8);
-					break;
+					if (chunkSize < 16)
+					{
+						return null;
+					}
+					audioFormat = BitConverter.ToUInt16(data, chunkDataOffset);
+					channels = BitConverter.ToUInt16(data, chunkDataOffset + 2);
+					sampleRate = BitConverter.ToInt32(data, chunkDataOffset + 4);
+					bitsPerSample = BitConverter.ToUInt16(data, chunkDataOffset + 14);
+					if (audioFormat == 0xFFFE && chunkSize >= 40)
+					{
+						audioFormat = BitConverter.ToUInt16(data, chunkDataOffset + 24);
+					}
 				}
-				num6 = num8 + num7 + (num7 & 1);
+				else if (chunkId == "data" && dataOffset < 0)
+				{
+					dataOffset = chunkDataOffset;
+					dataLength = chunkSize;
+				}
+
+				chunkOffset = chunkDataOffset + chunkSize + (chunkSize & 1);
 			}
-			if (num3 != 16 || num4 < 0)
+
+			bool integerPcm = audioFormat == 1 &&
+				(bitsPerSample == 8 || bitsPerSample == 16 || bitsPerSample == 24 || bitsPerSample == 32);
+			bool floatPcm = audioFormat == 3 && bitsPerSample == 32;
+			if ((!integerPcm && !floatPcm) || channels < 1 || channels > 8 ||
+				sampleRate < 8000 || sampleRate > 384000 || dataOffset < 0 || dataLength <= 0)
 			{
 				return null;
 			}
-			int num9 = num5 / 2;
-			float[] array2 = new float[num9];
-			for (int i = 0; i < num9; i++)
+
+			int bytesPerSample = bitsPerSample / 8;
+			int frameSize = bytesPerSample * channels;
+			if (frameSize <= 0 || dataLength % frameSize != 0)
 			{
-				array2[i] = (float)BitConverter.ToInt16(array, num4 + i * 2) / 32768f;
+				return null;
 			}
-			AudioClip val = AudioClip.Create(clipName, num9 / num, num, num2, false);
-			val.SetData(array2, 0);
-			return val;
+
+			int sampleCount = dataLength / bytesPerSample;
+			int frameCount = sampleCount / channels;
+			float[] samples = new float[sampleCount];
+			for (int i = 0; i < sampleCount; i++)
+			{
+				int offset = dataOffset + i * bytesPerSample;
+				float sample;
+				if (floatPcm)
+				{
+					sample = BitConverter.ToSingle(data, offset);
+					if (float.IsNaN(sample) || float.IsInfinity(sample))
+					{
+						sample = 0f;
+					}
+				}
+				else if (bitsPerSample == 8)
+				{
+					sample = (data[offset] - 128) / 128f;
+				}
+				else if (bitsPerSample == 16)
+				{
+					sample = BitConverter.ToInt16(data, offset) / 32768f;
+				}
+				else if (bitsPerSample == 24)
+				{
+					int value = data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16);
+					if ((value & 0x800000) != 0)
+					{
+						value |= unchecked((int)0xFF000000);
+					}
+					sample = value / 8388608f;
+				}
+				else
+				{
+					sample = BitConverter.ToInt32(data, offset) / 2147483648f;
+				}
+				samples[i] = Mathf.Clamp(sample, -1f, 1f);
+			}
+
+			AudioClip clip = AudioClip.Create(clipName, frameCount, channels, sampleRate, false);
+			if (clip == null || !clip.SetData(samples, 0))
+			{
+				if (clip != null)
+				{
+					UnityEngine.Object.Destroy(clip);
+				}
+				return null;
+			}
+			return clip;
 		}
-		catch
+		catch (Exception exception)
 		{
+			Logger.LogWarning("WAV decoding failed for " + clipName + ": " + exception.Message);
 			return null;
 		}
 	}

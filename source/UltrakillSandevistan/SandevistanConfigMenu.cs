@@ -8,8 +8,8 @@ using UnityEngine;
 namespace UltrakillSandevistan;
 
 /// <summary>
-/// In-game configuration menu built on top of SandevistanConfig (the mod's own
-/// INI file next to the DLL). It no longer depends on BepInEx ConfigFile.
+/// In-game configuration menu built on top of SandevistanConfig. It reads and
+/// writes the same BepInEx ConfigFile entries used by the plugin and Thorn.
 /// </summary>
 internal sealed class SandevistanConfigMenu
 {
@@ -34,7 +34,6 @@ internal sealed class SandevistanConfigMenu
     private readonly SandevistanConfig.ConfigEntry<KeyCode> _menuKey;
     private readonly SandevistanConfig.ConfigEntry<KeyCode> _toggleKey;
     private readonly List<string> _sections = new List<string>();
-    private readonly Dictionary<string, string> _textBuffers = new Dictionary<string, string>();
 
     private readonly SandevistanConfigPreview _preview;
     private GUIStyle _title, _label, _small, _button, _tab, _field, _slider, _thumb;
@@ -69,7 +68,6 @@ internal sealed class SandevistanConfigMenu
         _openedAt = Time.unscaledTime;
         _notice = "";
         _capturing = null;
-        _textBuffers.Clear();
         _previousLock = Cursor.lockState;
         _previousCursor = Cursor.visible;
         _previousTimeScale = Time.timeScale;
@@ -224,7 +222,7 @@ internal sealed class SandevistanConfigMenu
             return _section;
         }
         var found = VisibleEntries();
-        return found.Count > 0 ? found[0].key : _section;
+        return found.Count > 0 ? found[0].section : _section;
     }
 
     private void CutPanel(Rect r, Color color, float cut)
@@ -435,9 +433,17 @@ internal sealed class SandevistanConfigMenu
         }
         else if (section == "Trail" && key == "VisualPreset")
         {
-            string[] presets = { "Minimal", "EdgeRunners", "Balanced", "High", "Ultra", "Cyberpsycho" };
-            int idx = Array.IndexOf(presets, currentValue);
-            if (idx < 0) idx = 2;
+            string[] presets = { "Minima", "Media", "Alta", "EdgeRunners" };
+            string normalizedPreset = currentValue switch
+            {
+                "Minimal" or "Low" => "Minima",
+                "Balanced" or "Medium" => "Media",
+                "High" or "Ultra" => "Alta",
+                "Cyberpsycho" => "EdgeRunners",
+                _ => currentValue
+            };
+            int idx = Array.IndexOf(presets, normalizedPreset);
+            if (idx < 0) idx = 1;
             if (GUI.Button(new Rect(controlRect.x, controlRect.y, 28f, 28f), "<", _tab))
             {
                 idx = (idx - 1 + presets.Length) % presets.Length;
@@ -457,7 +463,6 @@ internal sealed class SandevistanConfigMenu
             if (edited != currentValue)
             {
                 SandevistanConfig.Set(section, key, edited);
-                _textBuffers[section + "." + key] = edited;
             }
         }
     }
@@ -480,7 +485,7 @@ internal sealed class SandevistanConfigMenu
             case "Energy.CapacitySeconds": min = 1f; max = 60f; return;
             case "Energy.RechargeSeconds": min = 1f; max = 120f; return;
             case "Trail.SampleInterval": min = 0.02f; max = 0.2f; return;
-            case "Trail.AfterimageLifetime": min = 0.08f; max = 1.5f; return;
+            case "Trail.AfterimageLifetime": min = 0.08f; max = 2f; return;
             case "Trail.AfterimageCount": min = 1f; max = 150f; return;
             case "Trail.AfterimageSpacing": min = 0.05f; max = 2f; return;
             case "Trail.AfterimageOpacity": min = 0f; max = 1f; return;

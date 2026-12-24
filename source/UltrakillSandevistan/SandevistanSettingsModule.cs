@@ -5,6 +5,14 @@ using UnityEngine;
 
 namespace UltrakillSandevistan;
 
+public enum SandevistanVisualPreset
+{
+    Minima,
+    Media,
+    Alta,
+    EdgeRunners
+}
+
 /// <summary>
 /// Presents the Sandevistan BepInEx settings inside Thorn and keeps both configuration systems synchronized.
 /// The in-game menu edits the same BepInEx ConfigEntry values used by the plugin.
@@ -27,6 +35,10 @@ public sealed class SandevistanSettingsModule : Module
     };
 
     public static SandevistanSettingsModule Instance { get; private set; }
+
+    // Config -> Thorn updates must not be sent back as user edits. In particular,
+    // syncing VisualPreset must never apply a preset over custom visual values.
+    private bool _isSyncingFromConfig;
 
     public Setting<KeyCode> ToggleKey { get; }
     public Setting<bool> VisualsEnabled { get; }
@@ -58,7 +70,7 @@ public sealed class SandevistanSettingsModule : Module
     public Setting<Color> TrailColor4 { get; }
     public Setting<Color> TrailColor5 { get; }
     public Setting<Color> TrailColor6 { get; }
-    public Setting<string> VisualPreset { get; }
+    public Setting<SandevistanVisualPreset> VisualPreset { get; }
     public Setting<float> SfxVolume { get; }
     public Setting<float> ActivationFlashIntensity { get; }
     public Setting<float> CameraFov { get; }
@@ -95,8 +107,8 @@ public sealed class SandevistanSettingsModule : Module
         SettingGroup trail = CreateGroup("trail", "Afterimage trail", "Density, lifetime, fade, appearance, and colors of the player afterimages.");
         AfterimagesEnabled = Register("AfterimagesEnabled", "Enable afterimages", "Show or hide the player afterimage trail.", true, trail);
         SampleInterval = Register("SampleInterval", "Sample interval", "Real-time seconds between afterimage samples. Lower values create a denser trail.", 0.03f, 0.02f, 0.2f, trail);
-        AfterimageLifetime = Register("AfterimageLifetime", "Lifetime", "How long each afterimage remains visible.", 0.5f, 0.08f, 1.5f, trail);
-        AfterimageCount = Register("AfterimageCount", "Maximum afterimages", "Maximum number of simultaneous afterimages before older snapshots are reused.", 40, 1, 150, trail);
+        AfterimageLifetime = Register("AfterimageLifetime", "Lifetime", "How long each afterimage remains visible.", 1.2f, 0.08f, 2f, trail);
+        AfterimageCount = Register("AfterimageCount", "Maximum afterimages", "Maximum number of simultaneous afterimages before older snapshots are reused.", 96, 1, 150, trail);
         AfterimageSpacing = Register("AfterimageSpacing", "Minimum spacing", "Minimum movement distance required before another snapshot is created.", 0.2f, 0.05f, 2f, trail);
         AfterimageOpacity = Register("AfterimageOpacity", "Opacity", "Maximum opacity of a newly created afterimage.", 0.9f, 0f, 1f, trail);
         TrailIntensity = Register("TrailIntensity", "Brightness", "Brightness multiplier for the afterimage colors.", 1.6f, 0.5f, 3f, trail);
@@ -116,7 +128,7 @@ public sealed class SandevistanSettingsModule : Module
         TrailColor5 = Register("TrailColor5", "Gradient color 5", "Fifth afterimage gradient color.", ParseColor("#FF00FF"), trail);
         TrailColor6 = Register("TrailColor6", "Gradient color 6", "Sixth afterimage gradient color.", ParseColor("#00FFFF"), trail);
 
-        VisualPreset = Register("VisualPreset", "Visual preset", "Preset visual profile: Minima, Media, Alta, EdgeRunners. Changing this applies a full set of values for trail, glitch, and screen effects.", "Media", trail);
+        VisualPreset = Register("VisualPreset", "Visual preset", "Preset visual profile. Selecting one applies its values once; individual settings remain editable afterward.", SandevistanVisualPreset.Media, trail);
 
         SettingGroup visuals = CreateGroup("visuals", "Visual effects", "Enable and tune the camera filter, world tint, and activation pulse.");
         VisualsEnabled = Register("VisualsEnabled", "Enable visual effects", "Master visual-effects switch. Does not affect time or gameplay physics.", true, visuals);
@@ -128,8 +140,8 @@ public sealed class SandevistanSettingsModule : Module
         ActivationFlashIntensity = Register("ActivationFlashIntensity", "Activation flash", "Intensity of the short edge flash when activating or deactivating. Set to zero to disable it.", 0.55f, 0f, 1f, visuals);
         ActivationFlashColor = Register("ActivationFlashColor", "Flash color", "Activation/deactivation edge flash color.", ParseColor("#1FEFFF"), visuals);
         GlitchChromaticAberration = Register("GlitchChromaticAberration", "Chromatic aberration", "Split RGB channels on screen edges while Sandevistan is active.", false, visuals);
-        ChromaticAberrationIntensity = Register("ChromaticAberrationIntensity", "Aberration intensity", "Strength of the chromatic split.", 0.4f, 0f, 1f, visuals);
-        ScreenTearIntensity = Register("ScreenTearIntensity", "Screen tear intensity", "Amount of horizontal screen tearing during activation.", 0.3f, 0f, 1f, visuals);
+        ChromaticAberrationIntensity = Register("ChromaticAberrationIntensity", "Aberration intensity", "Strength of the chromatic split.", 0.2f, 0f, 1f, visuals);
+        ScreenTearIntensity = Register("ScreenTearIntensity", "Screen tear intensity", "Amount of horizontal screen tearing during activation.", 0.15f, 0f, 1f, visuals);
         AfterimageTrailMultiplier = Register("AfterimageTrailMultiplier", "Trail length multiplier", "Multiplies how far afterimages stretch from the player path. 1 = normal.", 1f, 0.5f, 3f, visuals);
 
         SettingGroup cameraHud = CreateGroup("cameraHud", "Camera", "Camera FOV and afterimage clearance.");
@@ -140,27 +152,69 @@ public sealed class SandevistanSettingsModule : Module
         SfxVolume = Register("SfxVolume", "Sound volume", "Volume of activation, deactivation, and active-loop sounds.", 0.8f, 0f, 1f, audioDebug);
         VisualQuality = Register("VisualQuality", "Visual quality", "1 = low, 2 = balanced, 3 = high, 4 = ultra. Controls trail density, snapshot count, and afterimage detail. Higher values use more memory.", 2, 1, 4, audioDebug);
         DebugLog = Register("DebugLog", "Diagnostic logging", "Write additional diagnostic information to the BepInEx log.", false, audioDebug);
+
+        // Thorn may discover this module after the BepInEx plugin has already
+        // initialized. Pull the current values here as well as from plugin Awake.
+        SyncAllFromSandevistanConfig();
     }
 
     private Setting<T> Register<T>(string key, string name, string description, T defaultValue, SettingGroup parent)
     {
         Setting<T> setting = CreateSetting(key, name, description, defaultValue, parent);
-        setting.OnValueChanged += value => SandevistanPlugin.ApplyThornSetting(key, value);
+        setting.OnValueChanged += value =>
+        {
+            if (!_isSyncingFromConfig)
+            {
+                SandevistanPlugin.ApplyThornSetting(key, value);
+            }
+        };
         return setting;
     }
 
     private Setting<float> Register(string key, string name, string description, float defaultValue, float min, float max, SettingGroup parent)
     {
         Setting<float> setting = Register(key, name, description, defaultValue, parent);
-        setting.Hints = new InterfaceHints { Decimals = 2 };
+        setting.Hints = new InterfaceHints
+        {
+            Decimals = 2,
+            Range = Tuple.Create(min, max)
+        };
         return setting;
     }
 
     private Setting<int> Register(string key, string name, string description, int defaultValue, int min, int max, SettingGroup parent)
     {
         Setting<int> setting = Register(key, name, description, defaultValue, parent);
-        setting.Hints = new InterfaceHints { Decimals = 0 };
+        setting.Hints = new InterfaceHints
+        {
+            Decimals = 0,
+            Range = Tuple.Create((float)min, (float)max)
+        };
         return setting;
+    }
+
+    private static SandevistanVisualPreset ParseVisualPreset(object value)
+    {
+        string text = Convert.ToString(value);
+        switch (text)
+        {
+            case "Minimal":
+            case "Low":
+                return SandevistanVisualPreset.Minima;
+            case "Balanced":
+            case "Medium":
+                return SandevistanVisualPreset.Media;
+            case "High":
+            case "Ultra":
+                return SandevistanVisualPreset.Alta;
+            case "Cyberpsycho":
+                return SandevistanVisualPreset.EdgeRunners;
+        }
+
+        return Enum.TryParse(text, true, out SandevistanVisualPreset preset)
+            && Enum.IsDefined(typeof(SandevistanVisualPreset), preset)
+                ? preset
+                : SandevistanVisualPreset.Media;
     }
 
     private static Color ParseColor(string hex)
@@ -197,6 +251,20 @@ public sealed class SandevistanSettingsModule : Module
 
     private void SetSetting(string key, object value)
     {
+        bool previousSyncState = _isSyncingFromConfig;
+        _isSyncingFromConfig = true;
+        try
+        {
+            SetSettingValue(key, value);
+        }
+        finally
+        {
+            _isSyncingFromConfig = previousSyncState;
+        }
+    }
+
+    private void SetSettingValue(string key, object value)
+    {
         switch (key)
         {
             case "ToggleKey": ToggleKey.SetValue(value); break;
@@ -215,12 +283,10 @@ public sealed class SandevistanSettingsModule : Module
             case "CyberpsychosisKillOnEmpty":
             case "CyberpsychosisLockoutSeconds":
             case "CoinRedirectDelaySeconds":
-                // These entries intentionally have no Thorn controls. Use the
-                // existing plugin accessors without registering extra UI.
-                if (!Equals(SandevistanPlugin.GetConfigValue(key), value))
-                {
-                    SandevistanPlugin.ApplyThornSetting(key, value);
-                }
+            case "GlitchEffects":
+            case "GlitchStrength":
+                // These entries intentionally have no Thorn controls. Their
+                // authoritative values already live in the BepInEx ConfigFile.
                 break;
             case "CapacitySeconds": CapacitySeconds.SetValue(value); break;
             case "RechargeSeconds": RechargeSeconds.SetValue(value); break;
@@ -245,7 +311,7 @@ public sealed class SandevistanSettingsModule : Module
             case "TrailColor4": TrailColor4.SetValue(ParseColor(value, ParseColor("#B44BFF"))); break;
             case "TrailColor5": TrailColor5.SetValue(ParseColor(value, ParseColor("#FF00FF"))); break;
             case "TrailColor6": TrailColor6.SetValue(ParseColor(value, ParseColor("#00FFFF"))); break;
-            case "VisualPreset": VisualPreset.SetValue(value); break;
+            case "VisualPreset": VisualPreset.SetValue(ParseVisualPreset(value)); break;
             case "SfxVolume": SfxVolume.SetValue(value); break;
             case "ActivationFlashIntensity": ActivationFlashIntensity.SetValue(value); break;
             case "CameraFov": CameraFov.SetValue(value); break;

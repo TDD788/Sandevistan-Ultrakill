@@ -1,6 +1,6 @@
 # Sandevistan for ULTRAKILL
 
-A BepInEx / Harmony mod that slows the world while leaving the player on a separate clock. Weapons keep running at normal speed, selected enemies get their own Sandevistan, and some activations trigger a rare event called **cyberpsychosis**. Version **3.2.0**.
+A BepInEx / Harmony mod that slows the world while leaving the player on a separate clock. Weapons keep running at normal speed, selected enemies get their own Sandevistan, and some activations trigger a rare event called **cyberpsychosis**. Version **3.2.2**.
 
 ## Requirements
 
@@ -29,13 +29,13 @@ Remove any other `Sandevistan.dll` in your BepInEx plugins folders. Start the ga
 
 ## Play
 
-Press **Y** by default, or whichever key you set in `Controls.ToggleKey`. Sandevistan responds while you are playing with the game cursor locked, not from menus. Press it again to deactivate.
+Press **LeftShift** by default (`Controls.ToggleKey`) to activate or deactivate Sandevistan. Press **Y** by default (`Controls.ConfigMenuKey`) to open the in-game configuration menu.
 
 - **Energy.** You start with `Energy.CapacitySeconds = 6` seconds. `Energy.RechargeSeconds = 8` controls how long a full recharge takes. You cannot activate an empty reserve, and you cannot activate while the game is paused.
 - **World speed.** `Time.EnemyWorldRatio = 0.01` means the world runs at 1% speed. The shipped minimum is 1%, the maximum is 90%.
 - **Player speed.** `Time.PlayerSpeedRatio = 0.95` controls your movement clock. The shipped range is 40%–100%. ULTRAKILL's normal physics values are kept; jump force, gravity, and acceleration are not changed.
 - **Weapons.** Punches, firing, charges, reloads, and whiplash run at real time. They are not slowed with the world or your movement.
-- **Enemies.** `Enemies.SandevistanEnabled = true` enables extra enemy effects. Each enemy rolls once when it spawns; `Enemies.SandevistanChance = 0.10` means 10%. Boosted enemies run faster and leave afterimages. Designated enemies already alive are included when you activate, and newly spawned ones can join during the effect.
+- **Enemies.** `Enemies.EnemySandevistanEnabled = true` enables extra enemy effects. Each enemy rolls once when it spawns; `Enemies.SandevistanChance = 0.10` means 10%. Boosted enemies run faster and leave afterimages. Designated enemies already alive are included when you activate, and newly spawned ones can join during the effect.
 - **Visuals.** Afterimages, camera filtering, ambient tint, activation flash, and optional FOV pulse are controlled under `Trail`, `Visuals`, `Camera`, and `Performance`. `Visuals.Enabled = false` turns off the visual extras; it does not turn off time slowdown.
 - **Clash.** Local Clash movement is supported. Multiplayer is not: remote players and networked rigs are unaffected.
 
@@ -45,22 +45,23 @@ Everything can stay at its shipped value. If you want to adjust something, these
 
 | Section | Key | Default | What it does |
 |---|---|---:|---|
-| `Controls` | `ToggleKey` | `Y` | Key used to turn Sandevistan on and off. |
+| `Controls` | `ToggleKey` | `LeftShift` | Key used to turn Sandevistan on and off. |
+| `Controls` | `ConfigMenuKey` | `Y` | Key used to open the in-game configuration menu. |
 | `Time` | `EnemyWorldRatio` | `0.01` | World speed; lower is slower. |
 | `Time` | `PlayerSpeedRatio` | `0.95` | Player movement speed. |
 | `Energy` | `CapacitySeconds` | `6` | Maximum activation time. |
 | `Energy` | `RechargeSeconds` | `8` | Time needed to fully recharge. |
-| `Enemies` | `SandevistanEnabled` | `true` | Let selected enemies use Sandevistan. |
+| `Enemies` | `EnemySandevistanEnabled` | `true` | Let selected enemies use Sandevistan. |
 | `Enemies` | `SandevistanChance` | `0.10` | Chance per enemy at spawn; `0.10` = 10%. |
 | `Cyberpsychosis` | `Enabled` | `true` | Allow cyberpsychosis. |
 | `Cyberpsychosis` | `Chance` | `0.05` | Chance per activation; `0.05` = 5%. Set `0` to disable it. |
 | `Trail` | `Enabled` | `true` | Show player afterimages. |
 | `Trail` | `AfterimageScale` | `1` | `1` normal size, `2` double, `3` triple. |
-| `Trail` | `AfterimageCount` | `40` | Maximum afterimages. |
-| `Trail` | `AfterimageLifetime` | `0.5` | How long each afterimage lasts. |
+| `Trail` | `AfterimageCount` | `96` | Maximum afterimages. |
+| `Trail` | `AfterimageLifetime` | `1.2` | How long each afterimage lasts. |
 | `Audio` | `Volume` | `0.8` | Sound volume. `0` mutes sounds. |
 | `Camera` | `SandevistanFov` | `2` | Temporary FOV increase; `0` disables it. |
-| `Performance` | `Quality` | `2` | `1` low, `2` balanced, `3` high. |
+| `Performance` | `Quality` | `2` | `1` low, `2` balanced, `3` high, `4` ultra. |
 
 The generated `.cfg` lists all settings, defaults, comments, and allowed ranges. Save a backup before experimenting. If you change a value and do not see it, check the section/key name and restart.
 
@@ -72,7 +73,7 @@ The **Sandevistan Energy** widget in Thorn shows your energy, countdown, active/
 
 When cyberpsychosis triggers:
 
-- Player and enemy effects change for its duration; your player speed is controlled by `Cyberpsychosis.PlayerSpeedRatio`.
+- Player and enemy effects change for its duration; your player speed is controlled by `Cyberpsychosis.CyberpsychosisPlayerSpeed`.
 - The cyberpsychosis sound plays once; it does not loop.
 - **The player dies when the sound finishes naturally.** Pausing does not end it early. It can force death even when Invincibility or assists would otherwise prevent it.
 - **You cannot toggle Sandevistan off to cancel it.**

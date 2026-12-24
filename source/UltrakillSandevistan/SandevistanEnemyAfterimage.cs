@@ -13,7 +13,7 @@ internal sealed class SandevistanTrailSettings
 {
     internal bool Enabled = true;
     internal float SampleInterval = 0.03f;
-    internal float Lifetime = 0.5f;
+    internal float Lifetime = 1.2f;
     internal float Spacing = 0.2f;
     internal float Opacity = 0.9f;
     internal float Intensity = 1.6f;
@@ -23,7 +23,7 @@ internal sealed class SandevistanTrailSettings
     internal Vector3 Offset = Vector3.zero;
     internal Quaternion Rotation = Quaternion.identity;
     internal int Quality = 2;
-    internal int SnapshotCount = 40;
+    internal int SnapshotCount = 96;
     internal Color[] Colors = new Color[6]
     {
         new Color(1f, 0.96f, 0.37f, 1f),
@@ -458,10 +458,17 @@ internal sealed class SandevistanEnemyAfterimage
     {
         int quality = Mathf.Clamp(settings.Quality, 1, 3);
         float qualitySnapshotScale = quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f;
-        int maxSnapshots = Mathf.Clamp(Mathf.RoundToInt(settings.SnapshotCount), 1, 96);
-        // Keep a per-enemy budget that still produces a visible trail without
-        // multiplying the full player pool by every active enemy.
-        maxSnapshots = Mathf.Clamp(Mathf.RoundToInt(maxSnapshots * qualitySnapshotScale * 0.35f), 4, 24);
+        float sampleInterval = Mathf.Max(
+            0.05f,
+            settings.SampleInterval * QualityIntervalScale(quality));
+        int snapshotsForLifetime = Mathf.CeilToInt(
+            Mathf.Max(0.01f, settings.Lifetime) / sampleInterval) + 1;
+        int configuredSnapshots = Mathf.Clamp(
+            Mathf.RoundToInt(settings.SnapshotCount * qualitySnapshotScale), 1, 64);
+        // Keep enough snapshots to honor the configured lifetime, but cap each
+        // enemy independently so its pool cannot grow without bound.
+        int maxSnapshots = Mathf.Clamp(
+            Mathf.Min(configuredSnapshots, snapshotsForLifetime), 4, 64);
 
         if (_activeSnapshots.Count >= maxSnapshots)
         {

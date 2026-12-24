@@ -1,9 +1,30 @@
 # Changelog
 
+## 3.2.2 -- 2026-12-24
+
+### Fixed
+- Audio lookup now supports both the plugin folder and `assets/` under the plugin directory; WAV decoding handles common PCM and IEEE-float variants and logs malformed files or Git LFS pointer stubs clearly.
+- Release validation explicitly guards afterimage lifetime defaults/ranges, player pool limits, and enemy snapshot budgets so related settings cannot silently drift apart.
+- Installation notes explain how to restore the four original WAVs when using a source ZIP that does not contain Git LFS objects.
+
+## 3.2.1 -- 2026-12-24
+
+### Fixed
+- Afterimage lifetime now defaults to 1.2 seconds and can be configured up to 2 seconds; preset snapshot budgets and the runtime player pool cap now support the longer trail.
+- Enemy afterimage pools size themselves from the configured lifetime and sample cadence, with a bounded per-enemy cap.
+- Audio loading accepts both the plugin folder and its `assets/` subfolder, validates RIFF/WAVE headers, and reports Git LFS pointer files instead of silently treating them as audio.
+- WAV decoding now handles PCM 8/16/24/32-bit and IEEE float 32-bit data, including extensible WAV format headers.
+- Source and package validation rejects Git LFS pointer stubs and malformed WAV assets before release/build.
+
 ## 3.2.0 -- 2026-12-22
 
 ### Fixed
 
+- Config changes no longer reapply the selected visual preset and overwrite manual visual adjustments.
+- Thorn-to-BepInEx and BepInEx-to-Thorn synchronization now distinguish user edits from mirrored values, preventing callback feedback during initial sync.
+- Thorn numeric controls now publish the same ranges as the BepInEx entries; visual preset values and default colors are aligned.
+- In-game config search previews the section of the matching result, and legacy config migration now imports compatible values without replacing the old file.
+- Config template, binding, Thorn-control and slider-range validation no longer depends on obsolete fixed entry counts.
 - Cyberpsychosis lockout (KillOnEmpty=false) was cleared right after being set.
 - The cyberpsychosis end glitch burst was never drawn.
 - Player trail stopped adding echoes when the pool was full.

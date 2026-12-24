@@ -27,18 +27,16 @@ need proprietary DLLs. From the repository root:
 python3 Scripts/validate_release.py
 ```
 
-This checks the 2.38.1 plugin/manifest versions, the
-`com.sadevgod.sandevistan` GUID and configuration template, project XML,
-selected Thorn defaults/synchronization cases, required documents, and the four
-external WAV assets. If a branch has not yet integrated the 2.38.1 plugin and
-manifest metadata, the version/GUID check fails explicitly instead of accepting
-stale release metadata.
+This checks the 3.2.2 plugin/manifest versions, the
+`com.sadevgod.sandevistan` GUID and configuration template, all BepInEx bindings
+against the template, Thorn registration and synchronization maps, in-game
+slider ranges, required documents, and the four external WAV assets.
 
 `package.sh` invokes this validator before building and again with `--zip`
 after packaging. To validate an existing ZIP directly:
 
 ```bash
-python3 Scripts/validate_release.py --zip out/Sandevistan-2.38.1.zip
+python3 Scripts/validate_release.py --zip out/Sandevistan-3.2.2.zip
 ```
 
 ZIP validation requires exactly the documented DLL/audio/document layout,

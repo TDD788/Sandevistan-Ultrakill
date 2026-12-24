@@ -84,10 +84,10 @@ internal sealed class SandevistanConfigPreview
 		}
 		const float speed = 7f; // metres per second in this mock-up
 		const float pixels = 38f; // pixels per metre
-		float lifetime = SandevistanConfig.Get("Trail", "AfterimageLifetime", 0.5f);
+		float lifetime = SandevistanConfig.Get("Trail", "AfterimageLifetime", 1.2f);
 		float spacing = SandevistanConfig.Get("Trail", "AfterimageSpacing", 0.2f);
 		float step = Mathf.Max(0.005f, Mathf.Max(SandevistanConfig.Get("Trail", "SampleInterval", 0.03f), spacing * 0.6f / speed));
-		int alive = Mathf.Min(SandevistanConfig.Get("Trail", "AfterimageCount", 40), (int)(lifetime / step));
+		int alive = Mathf.Min(SandevistanConfig.Get("Trail", "AfterimageCount", 96), (int)(lifetime / step));
 		float opacity = SandevistanConfig.Get("Trail", "AfterimageOpacity", 0.9f);
 		float intensity = SandevistanConfig.Get("Trail", "Intensity", 1.6f);
 		float exponent = SandevistanConfig.Get("Trail", "FadeExponent", 2f);

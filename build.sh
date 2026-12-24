@@ -56,6 +56,10 @@ info() { echo -e "\033[36m[INFO]\033[0m $*"; }
 success() { echo -e "\033[32m[OK]\033[0m $*"; }
 check_file() { [[ -f "$1" ]] || die "Missing required file: $1"; }
 
+PYTHON="${PYTHON:-$(command -v python3 || true)}"
+[[ -n "$PYTHON" && -x "$PYTHON" ]] || die "Python 3 is required for source and audio validation."
+"$PYTHON" "$PROJECT_ROOT/Scripts/validate_release.py" --root "$PROJECT_ROOT"
+
 [[ -d "$MANAGED" ]] || die "Game Managed directory not found: $MANAGED"
 [[ -d "$BEPINEX_CORE" ]] || die "BepInEx core directory not found: $BEPINEX_CORE"
 MANAGED="$(cd -- "$MANAGED" && pwd)"

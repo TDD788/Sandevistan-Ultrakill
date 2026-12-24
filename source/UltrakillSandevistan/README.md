@@ -8,7 +8,7 @@ No proprietary assembly is required by the static release validator.
 
 ## Runtime entry points
 
-- `SandevistanPlugin.cs` declares the BepInEx plugin, binds all 43 configuration
+- `SandevistanPlugin.cs` declares the BepInEx plugin, binds all 61 configuration
   entries, installs Harmony patches, and coordinates energy, player/enemy
   clocks, audio, camera/HUD effects, and pooled afterimages.
 - `Patches.cs` contains the shared Harmony transpilers and scoped clock,
@@ -39,7 +39,7 @@ No proprietary assembly is required by the static release validator.
   Sandevistan is active, visible and moving. It reuses the player's interval,
   lifetime, count, spacing, opacity, intensity, fade, offsets, rotation, scale,
   palette and quality through `SandevistanTrailSettings`; a 0.05-second floor
-  and 2–12 pool cap prevent per-enemy cost from matching the full player pool.
+  and 4–64 pool cap prevent per-enemy cost from matching the full player pool.
   It uses real-time sampling/fade and no vertex/normal array access.
 - `SandevistanEnergyHudModule.cs` is a public Thorn `BoundedValueHudModule`
   auto-discovered by Thorn. It exposes the real energy/cyberpsychosis countdown
@@ -55,21 +55,19 @@ No proprietary assembly is required by the static release validator.
 
 ## Configuration surfaces
 
-`SandevistanSettingsModule.cs` exposes **37 of the 43** BepInEx entries in
-Thorn and synchronizes those controls with the plugin. The remaining six
-entries—two under `Enemies` and four under `Cyberpsychosis`—are intentionally
-available only through **BepInEx configuration and the in-game menu**, not as Thorn
-controls. Their forwarded changes are handled without registering additional
+`SandevistanSettingsModule.cs` exposes **45 of the 61** BepInEx entries in
+Thorn and synchronizes those controls with the plugin. The remaining 16 entries are intentionally available through **BepInEx
+configuration and the in-game menu**, not as Thorn controls. They include the menu
+key, enemy and cyberpsychosis controls, and several additional visual settings. Their forwarded changes are handled without registering additional
 Thorn UI.
 
 `com.sadevgod.sandevistan.cfg` is the build-time configuration template. At
 runtime BepInEx uses `BepInEx/config/com.sadevgod.sandevistan.cfg`. The old
 `com.example.ultrakill.sandevistan.cfg` name belongs to the previous plugin
-GUID. When no new configuration exists at startup, the plugin imports matching
-legacy values, preserves the old file, and converts the former quadratic scale
-to linear sizing. The root installation guide also documents a manual,
-non-overwriting backup/recovery copy. A manual copy must convert the old scale
-with `newScale = oldScale² / 9` because it bypasses the automatic conversion.
+GUID. When the new configuration has no existing values at startup, the plugin imports
+compatible values from the old file, preserves the old file, maps renamed keys,
+and converts the former quadratic scale with `newScale = oldScale² / 9`. If the
+new configuration already contains values, migration is skipped to avoid overwriting them.
 
 ## Verification boundary
 
@@ -85,6 +83,6 @@ integration:
 - slide-loop cleanup and the Thorn overlay's live values/client controls;
 - Clash camera/gameplay behavior.
 
-The production/documentation lane did not run the integrated build. The orchestrator subsequently completed `./package.sh` with 0 errors and 0 warnings and validated the 10-file Thunderstore ZIP. Runtime behavior remains unverified.
+The integrated build and Thunderstore package were not run in this environment because the .NET SDK and the game/Thorn reference assemblies are not available here. Runtime behavior remains unverified.
 See the repository root [README](../../README.md) for build, package, and
 installation commands.

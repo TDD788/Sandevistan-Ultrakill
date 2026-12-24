@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -20,7 +21,11 @@ internal static class SandevistanConfig
 
     public static void Initialize(ConfigFile config)
     {
+        if (config == null)
+            throw new ArgumentNullException(nameof(config));
+
         _config = config;
+        _entries.Clear();
     }
 
     // Backward-compat overload (old code passed dll directory). Uses BepInEx config dir.
@@ -29,7 +34,7 @@ internal static class SandevistanConfig
         try
         {
             string configDir = BepInEx.Paths.ConfigPath;
-            _config = new ConfigFile(Path.Combine(configDir, "com.sadevgod.sandevistan.cfg"), true);
+            Initialize(new ConfigFile(Path.Combine(configDir, "com.sadevgod.sandevistan.cfg"), true));
         }
         catch (Exception ex)
         {
@@ -67,6 +72,58 @@ internal static class SandevistanConfig
         }
     }
 
+    public static bool TrySetFromString(string section, string key, string value)
+    {
+        try
+        {
+            string sk = SectionKey(section, key);
+            if (!_entries.TryGetValue(sk, out object boxed) || value == null)
+                return false;
+
+            if (boxed is ConfigEntry<string> stringEntry)
+            {
+                stringEntry.Value = value;
+                return true;
+            }
+
+            if (boxed is ConfigEntry<bool> boolEntry && bool.TryParse(value, out bool boolValue))
+            {
+                boolEntry.Value = boolValue;
+                return true;
+            }
+
+            if (boxed is ConfigEntry<KeyCode> keyEntry
+                && Enum.TryParse(value, true, out KeyCode keyCode)
+                && Enum.IsDefined(typeof(KeyCode), keyCode))
+            {
+                keyEntry.Value = keyCode;
+                return true;
+            }
+
+            if (boxed is ConfigEntry<float> floatEntry
+                && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float floatValue)
+                && !float.IsNaN(floatValue)
+                && !float.IsInfinity(floatValue))
+            {
+                floatEntry.Value = floatValue;
+                return true;
+            }
+
+            if (boxed is ConfigEntry<int> intEntry
+                && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int intValue))
+            {
+                intEntry.Value = intValue;
+                return true;
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning("[Sandevistan] Could not import config value " + section + "." + key + ": " + exception.Message);
+        }
+
+        return false;
+    }
+
     public static ConfigEntry<T> Bind<T>(string section, string key, T defaultValue, params object[] args)
     {
         try
@@ -75,8 +132,14 @@ internal static class SandevistanConfig
                 throw new InvalidOperationException("SandevistanConfig not initialized");
 
             string sk = SectionKey(section, key);
-            if (_entries.TryGetValue(sk, out object existing) && existing is ConfigEntry<T> existingTyped)
-                return existingTyped;
+            if (_entries.TryGetValue(sk, out object existing))
+            {
+                if (existing is ConfigEntry<T> existingTyped)
+                    return existingTyped;
+
+                throw new InvalidOperationException(
+                    "The setting is already bound with a different type: " + section + "." + key);
+            }
 
             ConfigDescription description = null;
             string plainDescription = null;
@@ -100,17 +163,10 @@ internal static class SandevistanConfig
         }
         catch (Exception ex)
         {
-            Debug.LogWarning("[Sandevistan] Config bind failed for " + section + "." + key + ": " + ex.Message);
-            try
-            {
-                var fallback = new ConfigFile(Path.Combine(BepInEx.Paths.ConfigPath, "com.sadevgod.sandevistan.cfg"), true);
-                var raw = fallback.Bind(section, key, defaultValue);
-                return new ConfigEntry<T>(raw);
-            }
-            catch
-            {
-                return null;
-            }
+            // Never bind a failed entry to a second ConfigFile: that value would
+            // appear editable but would not be part of the plugin's real config.
+            Debug.LogError("[Sandevistan] Config bind failed for " + section + "." + key + ": " + ex);
+            throw;
         }
     }
 
@@ -147,7 +203,9 @@ internal static class SandevistanConfig
             {
                 var def = kv.Key;
                 var entry = kv.Value;
-                string value = entry.BoxedValue != null ? entry.BoxedValue.ToString() : "";
+                string value = entry.BoxedValue != null
+                    ? Convert.ToString(entry.BoxedValue, CultureInfo.InvariantCulture)
+                    : "";
                 Type type = entry.SettingType ?? typeof(string);
                 result.Add((def.Section, def.Key, value, type));
             }
