@@ -10,7 +10,7 @@ A BepInEx 5 / Harmony mod that adds separate world and player clocks. The world 
 
 - ULTRAKILL with BepInEx **5.4.x**.
 - **Thorn Core 0.5.0** (`end_4-Thorn_Core`, GUID `com.github.end-4.thornClient`) in the same profile. Thorn is a hard runtime and compile-time dependency; the full Thorn visual package is not required.
-- **Configgy is optional.** It exposes BepInEx entries when installed.
+- **In-game menu (Y).** Configure every BepInEx entry without leaving the game.
 - The four runtime WAV files are shipped separately, not embedded in `Sandevistan.dll`.
 - **Unity FixedUpdate physics.** Sandevistan refuses to start or stops if another mod has taken control of time/physics simulation. In particular, disable The Timestopper's time control. Source-movement-ultrakill (bhop) is temporarily disabled while Sandevistan is active and restored afterward.
 - No remote/multiplayer synchronization. Only the local `NewMovement` or `PlatformerMovement` actor is supported; `NetworkPlayer`, remote rigs, and Polarite are not.
@@ -78,7 +78,7 @@ BepInEx/plugins/Sandevistan/
 └── cyberpsichosis.wav
 ```
 
-Keep `ThornClient.dll` in Thorn Core's own directory. Remove duplicate `Sandevistan.dll` copies. Check `BepInEx/config/com.sadevgod.sandevistan.cfg`, plugin GUID `com.sadevgod.sandevistan`, plugin name `Sandevistan`, version `2.38.1`. Configgy and Thorn share BepInEx entries; Thorn exposes **37 of 43**, leaving `Enemies.SandevistanEnabled`, `Enemies.SandevistanChance`, `Cyberpsychosis.Enabled`, `Cyberpsychosis.Chance`, `Cyberpsychosis.PlayerSpeedRatio`, and `Cyberpsychosis.DurationSeconds` for BepInEx/Configgy. Thorn module ID: `com.sadevgod.sandevistan.settings`. The generated `.cfg` has all keys, defaults, comments, and acceptable ranges.
+Keep `ThornClient.dll` in Thorn Core's own directory. Remove duplicate `Sandevistan.dll` copies. Check `BepInEx/config/com.sadevgod.sandevistan.cfg`, plugin GUID `com.sadevgod.sandevistan`, plugin name `Sandevistan`, version `2.38.1`. The in-game menu and Thorn share BepInEx entries; Thorn exposes **37 of 43**, leaving `Enemies.SandevistanEnabled`, `Enemies.SandevistanChance`, `Cyberpsychosis.Enabled`, `Cyberpsychosis.Chance`, `Cyberpsychosis.PlayerSpeedRatio`, and `Cyberpsychosis.DurationSeconds` for BepInEx or the in-game menu. Thorn module ID: `com.sadevgod.sandevistan.settings`. The generated `.cfg` has all keys, defaults, comments, and acceptable ranges.
 
 The source build-time template is `source/UltrakillSandevistan/com.sadevgod.sandevistan.cfg`; it is not installed as runtime config. Defaults in the generated template come from `SandevistanPlugin`. Configuration values are clamped. Colors accept `#RRGGBB`; invalid colors use effect defaults. `ToggleKey` defaults to Unity `KeyCode.Y`. `Audio` and `Cyberpsychosis` naming in this repository uses `Cyberpsychosis`, while the packaged audio filename retains `cyberpsichosis`.
 

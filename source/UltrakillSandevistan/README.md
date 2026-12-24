@@ -58,7 +58,7 @@ No proprietary assembly is required by the static release validator.
 `SandevistanSettingsModule.cs` exposes **37 of the 43** BepInEx entries in
 Thorn and synchronizes those controls with the plugin. The remaining six
 entries—two under `Enemies` and four under `Cyberpsychosis`—are intentionally
-available only through **BepInEx configuration and Configgy**, not as Thorn
+available only through **BepInEx configuration and the in-game menu**, not as Thorn
 controls. Their forwarded changes are handled without registering additional
 Thorn UI.
 

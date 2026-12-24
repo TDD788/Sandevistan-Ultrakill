@@ -5,7 +5,7 @@
    dependencia dura: Sandevistan no carga sin `ThornClient.dll`. No copies
    `ThornClient.dll` dentro de la carpeta de Sandevistan; Thorn Core debe
    permanecer en su propia carpeta.
-3. Configgy es opcional. Si está instalado, genera su menú a partir de las
+3. Pulsa Y en el juego: el menú de configuración se genera a partir de las
    entradas BepInEx de Sandevistan.
 4. Copia `Sandevistan.dll` y los cuatro WAV (`sandevistan_start.wav`,
    `sandevistan_active.wav`, `sandevistan_end.wav`, `cyberpsichosis.wav`)
@@ -25,7 +25,7 @@ en `BepInEx/config/com.sadevgod.sandevistan.cfg`.
 
 Thorn expone **37 de las 43** entradas BepInEx. Las dos opciones de `Enemies`
 y las cuatro de `Cyberpsychosis` solo se editan mediante el archivo BepInEx o
-Configgy; no tienen controles propios en Thorn. Ninguna superficie expone
+el menú del mod (Y); no tienen controles propios en Thorn. Ninguna superficie expone
 opciones para modificar salto, gravedad ni fuerzas físicas del jugador.
 
 Thorn también descubre el widget **Sandevistan Energy**. Puedes activarlo,

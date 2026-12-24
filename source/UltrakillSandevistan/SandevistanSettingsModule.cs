@@ -7,7 +7,7 @@ namespace UltrakillSandevistan;
 
 /// <summary>
 /// Presents the Sandevistan BepInEx settings inside Thorn and keeps both configuration systems synchronized.
-/// Configgy continues to edit the same BepInEx ConfigEntry values used by the plugin.
+/// The in-game menu edits the same BepInEx ConfigEntry values used by the plugin.
 /// </summary>
 public sealed class SandevistanSettingsModule : Module
 {
@@ -16,10 +16,14 @@ public sealed class SandevistanSettingsModule : Module
         "ToggleKey", "VisualsEnabled", "AfterimagesEnabled", "WorldEffectsEnabled", "TemporalFilterEnabled",
         "EnemyWorldRatio", "PlayerSpeedRatio", "CapacitySeconds", "RechargeSeconds",
         "SampleInterval", "AfterimageLifetime", "AfterimageCount", "AfterimageSpacing", "AfterimageOpacity",
-        "TrailIntensity", "FadeExponent", "AfterimageOffsetX", "AfterimageOffsetY", "AfterimageOffsetZ",
-        "AfterimagePitch", "AfterimageYaw", "AfterimageRoll", "AfterimageScale", "TrailColor1", "TrailColor2", "TrailColor3", "TrailColor4",
+        "TrailIntensity", "FadeExponent", "AfterimageFadeDistance", "AfterimageOffsetX", "AfterimageOffsetY", "AfterimageOffsetZ",
+        "AfterimagePitch", "AfterimageYaw", "AfterimageRoll", "AfterimageScale",
+        "TrailColor1", "TrailColor2", "TrailColor3", "TrailColor4", "TrailColor5", "TrailColor6",
+        "VisualPreset",
         "SfxVolume", "ActivationFlashIntensity", "CameraFov", "VisualQuality", "TemporalFilterStrength",
-        "CameraClearance", "TemporalFilterColor", "WorldAmbientColor", "ActivationFlashColor", "DebugLog"
+        "CameraClearance", "TemporalFilterColor", "WorldAmbientColor", "ActivationFlashColor",
+        "GlitchChromaticAberration", "ChromaticAberrationIntensity", "ScreenTearIntensity", "AfterimageTrailMultiplier",
+        "DebugLog"
     };
 
     public static SandevistanSettingsModule Instance { get; private set; }
@@ -40,6 +44,7 @@ public sealed class SandevistanSettingsModule : Module
     public Setting<float> AfterimageOpacity { get; }
     public Setting<float> TrailIntensity { get; }
     public Setting<float> FadeExponent { get; }
+    public Setting<float> AfterimageFadeDistance { get; }
     public Setting<float> AfterimageOffsetX { get; }
     public Setting<float> AfterimageOffsetY { get; }
     public Setting<float> AfterimageOffsetZ { get; }
@@ -51,6 +56,9 @@ public sealed class SandevistanSettingsModule : Module
     public Setting<Color> TrailColor2 { get; }
     public Setting<Color> TrailColor3 { get; }
     public Setting<Color> TrailColor4 { get; }
+    public Setting<Color> TrailColor5 { get; }
+    public Setting<Color> TrailColor6 { get; }
+    public Setting<string> VisualPreset { get; }
     public Setting<float> SfxVolume { get; }
     public Setting<float> ActivationFlashIntensity { get; }
     public Setting<float> CameraFov { get; }
@@ -60,6 +68,10 @@ public sealed class SandevistanSettingsModule : Module
     public Setting<Color> TemporalFilterColor { get; }
     public Setting<Color> WorldAmbientColor { get; }
     public Setting<Color> ActivationFlashColor { get; }
+    public Setting<bool> GlitchChromaticAberration { get; }
+    public Setting<float> ChromaticAberrationIntensity { get; }
+    public Setting<float> ScreenTearIntensity { get; }
+    public Setting<float> AfterimageTrailMultiplier { get; }
     public Setting<bool> DebugLog { get; }
 
     public override string[] Tags => new[] { "sandevistan", "sandy", "cyberpunk", "time slow", "afterimage", "trail", "visuals" };
@@ -70,7 +82,7 @@ public sealed class SandevistanSettingsModule : Module
         Instance = this;
 
         SettingGroup controls = CreateGroup("controls", "Controls", "Activation key. This only changes the input binding.");
-        ToggleKey = Register("ToggleKey", "Activation key", "Key used to activate and deactivate Sandevistan.", KeyCode.Y, controls);
+        ToggleKey = Register("ToggleKey", "Activation key", "Key used to activate and deactivate Sandevistan.", KeyCode.LeftShift, controls);
 
         SettingGroup time = CreateGroup("time", "Time", "Controls the temporal ratios. World and player time are independent; player physics keeps ULTRAKILL's defaults.");
         EnemyWorldRatio = Register("EnemyWorldRatio", "World time ratio", "How fast the world moves while Sandevistan is active. 0.01 is 1% speed.", 0.01f, 0.01f, 0.9f, time);
@@ -84,32 +96,41 @@ public sealed class SandevistanSettingsModule : Module
         AfterimagesEnabled = Register("AfterimagesEnabled", "Enable afterimages", "Show or hide the player afterimage trail.", true, trail);
         SampleInterval = Register("SampleInterval", "Sample interval", "Real-time seconds between afterimage samples. Lower values create a denser trail.", 0.03f, 0.02f, 0.2f, trail);
         AfterimageLifetime = Register("AfterimageLifetime", "Lifetime", "How long each afterimage remains visible.", 0.5f, 0.08f, 1.5f, trail);
-        AfterimageCount = Register("AfterimageCount", "Maximum afterimages", "Maximum number of simultaneous afterimages before older snapshots are reused.", 40, 1, 96, trail);
+        AfterimageCount = Register("AfterimageCount", "Maximum afterimages", "Maximum number of simultaneous afterimages before older snapshots are reused.", 40, 1, 150, trail);
         AfterimageSpacing = Register("AfterimageSpacing", "Minimum spacing", "Minimum movement distance required before another snapshot is created.", 0.2f, 0.05f, 2f, trail);
         AfterimageOpacity = Register("AfterimageOpacity", "Opacity", "Maximum opacity of a newly created afterimage.", 0.9f, 0f, 1f, trail);
         TrailIntensity = Register("TrailIntensity", "Brightness", "Brightness multiplier for the afterimage colors.", 1.6f, 0.5f, 3f, trail);
-        FadeExponent = Register("FadeExponent", "Fade curve", "Controls the fade curve. Higher values reduce opacity more quickly; lower values preserve opacity longer.", 2f, 0.5f, 4f, trail);
+        FadeExponent = Register("FadeExponent", "Fade curve", "Controls the time-based fade curve. Higher values reduce opacity more quickly; lower values preserve opacity longer.", 2f, 0.5f, 4f, trail);
+        AfterimageFadeDistance = Register("AfterimageFadeDistance", "Fade distance", "World distance at which afterimages fully disappear. 0 disables distance fading (only time-based fade applies).", 30f, 0f, 100f, trail);
         AfterimageOffsetX = Register("AfterimageOffsetX", "Model offset X", "Manual local right/left offset of the whole afterimage model.", 0f, -5f, 5f, trail);
         AfterimageOffsetY = Register("AfterimageOffsetY", "Model offset Y", "Manual local up/down offset of the whole afterimage model.", 0f, -5f, 5f, trail);
         AfterimageOffsetZ = Register("AfterimageOffsetZ", "Model offset Z", "Manual local forward/back offset of the whole afterimage model.", 0f, -5f, 5f, trail);
-        AfterimagePitch = Register("AfterimagePitch", "Model pitch", "Manual pitch rotation of the whole afterimage model in degrees.", 0f, -180f, 180f, trail);
-        AfterimageYaw = Register("AfterimageYaw", "Model yaw", "Manual yaw rotation of the whole afterimage model in degrees.", 0f, -180f, 180f, trail);
-        AfterimageRoll = Register("AfterimageRoll", "Model roll", "Manual roll rotation of the whole afterimage model in degrees.", 0f, -180f, 180f, trail);
+        AfterimagePitch = Register("AfterimagePitch", "Model pitch", "Manual pitch rotation of the whole afterimage model in degrees.", 0f, -45f, 45f, trail);
+        AfterimageYaw = Register("AfterimageYaw", "Model yaw", "Manual yaw rotation of the whole afterimage model in degrees.", 0f, -45f, 45f, trail);
+        AfterimageRoll = Register("AfterimageRoll", "Model roll", "Manual roll rotation of the whole afterimage model in degrees.", 0f, -45f, 45f, trail);
         AfterimageScale = Register("AfterimageScale", "Model scale", "Linear scale relative to the player: 1 = same size, 2 = double size, 3 = triple size.", 1f, 0.1f, 3f, trail);
-        TrailColor1 = Register("TrailColor1", "Gradient color 1", "First afterimage gradient color. Thorn shows a color picker; Configgy accepts hex such as #FFF45E.", ParseColor("#FFF45E"), trail);
+        TrailColor1 = Register("TrailColor1", "Gradient color 1", "First afterimage gradient color. Thorn shows a color picker; the in-game menu accepts hex such as #FFF45E.", ParseColor("#FFF45E"), trail);
         TrailColor2 = Register("TrailColor2", "Gradient color 2", "Second afterimage gradient color.", ParseColor("#3DFF6E"), trail);
         TrailColor3 = Register("TrailColor3", "Gradient color 3", "Third afterimage gradient color.", ParseColor("#17C8FF"), trail);
         TrailColor4 = Register("TrailColor4", "Gradient color 4", "Final afterimage gradient color.", ParseColor("#B44BFF"), trail);
+        TrailColor5 = Register("TrailColor5", "Gradient color 5", "Fifth afterimage gradient color.", ParseColor("#FF00FF"), trail);
+        TrailColor6 = Register("TrailColor6", "Gradient color 6", "Sixth afterimage gradient color.", ParseColor("#00FFFF"), trail);
+
+        VisualPreset = Register("VisualPreset", "Visual preset", "Preset visual profile: Minima, Media, Alta, EdgeRunners. Changing this applies a full set of values for trail, glitch, and screen effects.", "Media", trail);
 
         SettingGroup visuals = CreateGroup("visuals", "Visual effects", "Enable and tune the camera filter, world tint, and activation pulse.");
         VisualsEnabled = Register("VisualsEnabled", "Enable visual effects", "Master visual-effects switch. Does not affect time or gameplay physics.", true, visuals);
         WorldEffectsEnabled = Register("WorldEffectsEnabled", "Ambient world tint", "Enable the subtle color shift applied to the scene ambient lighting.", true, visuals);
         TemporalFilterEnabled = Register("TemporalFilterEnabled", "Temporal camera filter", "Enable the camera-space temporal perception overlay.", true, visuals);
         TemporalFilterStrength = Register("TemporalFilterStrength", "Filter strength", "Opacity/strength of the temporal camera filter. Set to zero for a very subtle filter.", 0.32f, 0f, 0.5f, visuals);
-        TemporalFilterColor = Register("TemporalFilterColor", "Filter color", "Camera filter tint. Thorn shows a color picker; Configgy accepts hex.", ParseColor("#3CE87C"), visuals);
+        TemporalFilterColor = Register("TemporalFilterColor", "Filter color", "Camera filter tint. Thorn shows a color picker; the in-game menu accepts hex.", ParseColor("#3CE87C"), visuals);
         WorldAmbientColor = Register("WorldAmbientColor", "World ambient color", "Base ambient-light tint.", ParseColor("#0B2E1E"), visuals);
         ActivationFlashIntensity = Register("ActivationFlashIntensity", "Activation flash", "Intensity of the short edge flash when activating or deactivating. Set to zero to disable it.", 0.55f, 0f, 1f, visuals);
         ActivationFlashColor = Register("ActivationFlashColor", "Flash color", "Activation/deactivation edge flash color.", ParseColor("#1FEFFF"), visuals);
+        GlitchChromaticAberration = Register("GlitchChromaticAberration", "Chromatic aberration", "Split RGB channels on screen edges while Sandevistan is active.", false, visuals);
+        ChromaticAberrationIntensity = Register("ChromaticAberrationIntensity", "Aberration intensity", "Strength of the chromatic split.", 0.4f, 0f, 1f, visuals);
+        ScreenTearIntensity = Register("ScreenTearIntensity", "Screen tear intensity", "Amount of horizontal screen tearing during activation.", 0.3f, 0f, 1f, visuals);
+        AfterimageTrailMultiplier = Register("AfterimageTrailMultiplier", "Trail length multiplier", "Multiplies how far afterimages stretch from the player path. 1 = normal.", 1f, 0.5f, 3f, visuals);
 
         SettingGroup cameraHud = CreateGroup("cameraHud", "Camera", "Camera FOV and afterimage clearance.");
         CameraFov = Register("CameraFov", "FOV increase", "Temporary camera field-of-view increase in degrees. Set to zero to disable it.", 2f, 0f, 4f, cameraHud);
@@ -117,7 +138,7 @@ public sealed class SandevistanSettingsModule : Module
 
         SettingGroup audioDebug = CreateGroup("audioDebug", "Audio and diagnostics", "Sound volume, quality and troubleshooting options.");
         SfxVolume = Register("SfxVolume", "Sound volume", "Volume of activation, deactivation, and active-loop sounds.", 0.8f, 0f, 1f, audioDebug);
-        VisualQuality = Register("VisualQuality", "Visual quality", "1 = low, 2 = balanced, 3 = high. This only changes trail density and snapshot count.", 2, 1, 3, audioDebug);
+        VisualQuality = Register("VisualQuality", "Visual quality", "1 = low, 2 = balanced, 3 = high, 4 = ultra. Controls trail density, snapshot count, and afterimage detail. Higher values use more memory.", 2, 1, 4, audioDebug);
         DebugLog = Register("DebugLog", "Diagnostic logging", "Write additional diagnostic information to the BepInEx log.", false, audioDebug);
     }
 
@@ -156,7 +177,7 @@ public sealed class SandevistanSettingsModule : Module
             : fallback;
     }
 
-    internal static void SyncAllFromBepInEx()
+    internal static void SyncAllFromSandevistanConfig()
     {
         if (Instance == null) return;
         foreach (string key in SettingKeys)
@@ -166,7 +187,7 @@ public sealed class SandevistanSettingsModule : Module
         }
     }
 
-    internal static void SyncFromBepInEx(string key, object value)
+    internal static void SyncFromSandevistanConfig(string key, object value)
     {
         if (Instance != null && value != null)
         {
@@ -189,7 +210,7 @@ public sealed class SandevistanSettingsModule : Module
             case "EnemySandevistanChance":
             case "CyberpsychosisEnabled":
             case "CyberpsychosisChance":
-            case "CyberpsychosisPlayerSpeedRatio":
+            case "CyberpsychosisPlayerSpeed":
             case "CyberpsychosisDurationSeconds":
             case "CyberpsychosisKillOnEmpty":
             case "CyberpsychosisLockoutSeconds":
@@ -210,6 +231,7 @@ public sealed class SandevistanSettingsModule : Module
             case "AfterimageOpacity": AfterimageOpacity.SetValue(value); break;
             case "TrailIntensity": TrailIntensity.SetValue(value); break;
             case "FadeExponent": FadeExponent.SetValue(value); break;
+            case "AfterimageFadeDistance": AfterimageFadeDistance.SetValue(value); break;
             case "AfterimageOffsetX": AfterimageOffsetX.SetValue(value); break;
             case "AfterimageOffsetY": AfterimageOffsetY.SetValue(value); break;
             case "AfterimageOffsetZ": AfterimageOffsetZ.SetValue(value); break;
@@ -221,12 +243,19 @@ public sealed class SandevistanSettingsModule : Module
             case "TrailColor2": TrailColor2.SetValue(ParseColor(value, ParseColor("#3DFF6E"))); break;
             case "TrailColor3": TrailColor3.SetValue(ParseColor(value, ParseColor("#17C8FF"))); break;
             case "TrailColor4": TrailColor4.SetValue(ParseColor(value, ParseColor("#B44BFF"))); break;
+            case "TrailColor5": TrailColor5.SetValue(ParseColor(value, ParseColor("#FF00FF"))); break;
+            case "TrailColor6": TrailColor6.SetValue(ParseColor(value, ParseColor("#00FFFF"))); break;
+            case "VisualPreset": VisualPreset.SetValue(value); break;
             case "SfxVolume": SfxVolume.SetValue(value); break;
             case "ActivationFlashIntensity": ActivationFlashIntensity.SetValue(value); break;
             case "CameraFov": CameraFov.SetValue(value); break;
             case "VisualQuality": VisualQuality.SetValue(value); break;
             case "TemporalFilterStrength": TemporalFilterStrength.SetValue(value); break;
             case "CameraClearance": CameraClearance.SetValue(value); break;
+            case "GlitchChromaticAberration": GlitchChromaticAberration.SetValue(value); break;
+            case "ChromaticAberrationIntensity": ChromaticAberrationIntensity.SetValue(value); break;
+            case "ScreenTearIntensity": ScreenTearIntensity.SetValue(value); break;
+            case "AfterimageTrailMultiplier": AfterimageTrailMultiplier.SetValue(value); break;
             case "TemporalFilterColor": TemporalFilterColor.SetValue(ParseColor(value, ParseColor("#3CE87C"))); break;
             case "WorldAmbientColor": WorldAmbientColor.SetValue(ParseColor(value, ParseColor("#0B2E1E"))); break;
             case "ActivationFlashColor": ActivationFlashColor.SetValue(ParseColor(value, ParseColor("#1FEFFF"))); break;

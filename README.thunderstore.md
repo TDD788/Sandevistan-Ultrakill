@@ -6,7 +6,7 @@ A BepInEx / Harmony mod that slows the world while leaving the player on a separ
 
 - ULTRAKILL with **BepInEx 5.4.x**.
 - **Thorn Core 0.5.0** (`end_4-Thorn_Core`) in the same BepInEx profile. Thorn Core is required; the full Thorn package is not.
-- **Configgy is optional.** It can edit the same settings.
+- **In-game menu (Y)** to configure everything. LeftShift toggles Sandevistan.
 
 ## Install
 
@@ -64,9 +64,9 @@ Everything can stay at its shipped value. If you want to adjust something, these
 
 The generated `.cfg` lists all settings, defaults, comments, and allowed ranges. Save a backup before experimenting. If you change a value and do not see it, check the section/key name and restart.
 
-### Thorn and Configgy
+### Thorn and the in-game menu
 
-The **Sandevistan Energy** widget in Thorn shows your energy, countdown, active/recharging state, and cyberpsychosis. Enable it in the Thorn HUD and adjust its position/style there. Thorn exposes most settings; a small number are only in the `.cfg` or Configgy. Configgy, when installed, edits the same BepInEx entries. No separate HUD addon is required.
+The **Sandevistan Energy** widget in Thorn shows your energy, countdown, active/recharging state, and cyberpsychosis. Enable it in the Thorn HUD and adjust its position/style there. Thorn exposes most settings; a small number are only in the `.cfg` or the in-game menu (Y). The in-game menu (Y) edits every entry. No separate HUD addon is required.
 
 ## Cyberpsychosis
 

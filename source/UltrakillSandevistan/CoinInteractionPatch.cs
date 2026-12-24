@@ -17,7 +17,10 @@ internal static class CoinInteractionPatch
     {
         "StartCheckingSpeed",
         "ReflectRevolver",
-        "PiercingShotCheck"
+        "PiercingShotCheck",
+        "TripleTime",
+        "TripleTimeEnd",
+        "DoubleTime"
     };
 
     internal static int Install(Harmony harmony)
@@ -104,15 +107,20 @@ internal static class CoinInteractionPatch
             {
                 if (callback == "ReflectRevolver" && redirectDelay != null)
                 {
-                    // The game emits ldstr, the delay and then Invoke. Replace the
-                    // delay with a call to CoinRedirectDelay so the configurable
-                    // value (default 0.5s) is used while Sandevistan is active.
+                    // The game emits ldstr, ldc.r4(delay), then Invoke. Insert a
+                    // call to CoinRedirectDelay AFTER the ldc.r4 so the stack stays
+                    // balanced:
+                    //   ldstr "ReflectRevolver"   (stack: string)
+                    //   ldc.r4 0.1                 (stack: string, float)
+                    //   call CoinRedirectDelay     (stack: string, float)  consume float, push float
+                    //   call InvokePlayerArmament  (stack: empty)          consume MonoBehaviour+string+float
+                    // Replacing ldc.r4 with call would drop the argument and produce
+                    // InvalidProgramException (IL Compile Error).
                     for (int j = i - 1; j >= 0 && j >= i - 4; j--)
                     {
                         if (rewritten[j].opcode == OpCodes.Ldc_R4)
                         {
-                            rewritten[j].opcode = OpCodes.Call;
-                            rewritten[j].operand = redirectDelay;
+                            rewritten.Insert(j + 1, new CodeInstruction(OpCodes.Call, redirectDelay));
                             break;
                         }
                     }

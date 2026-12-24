@@ -39,7 +39,7 @@ Mod de BepInEx 5 / Harmony que añade un efecto Sandevistan a ULTRAKILL: el mund
 ### Runtime
 - ULTRAKILL con BepInEx 5.4.x.
 - **Thorn Core 0.5.0** (`end_4-Thorn_Core`, GUID `com.github.end-4.thornClient`). Es una dependencia dura: el plugin no carga sin él. No hace falta instalar el paquete visual completo de Thorn.
-- Configgy es opcional. Si está instalado, genera su menú a partir de las mismas entradas BepInEx.
+- La configuración se edita en el juego con la tecla **Y**.
 
 ### Compilación
 - .NET SDK 10 (el proyecto apunta a `netstandard2.1` con `LangVersion 14`).
@@ -110,12 +110,12 @@ No se incluyen PDB, `.deps.json`, plantillas de configuración ni DLL propietari
 1. Instala BepInEx para ULTRAKILL.
 2. Instala **Thorn Core 0.5.0** en el mismo perfil. Deja `ThornClient.dll` en su propia carpeta; no lo copies dentro de la carpeta de Sandevistan.
 3. Copia `Sandevistan.dll` y los cuatro WAV (`sandevistan_start.wav`, `sandevistan_active.wav`, `sandevistan_end.wav`, `cyberpsichosis.wav`) a `BepInEx/plugins/Sandevistan/`. El plugin lee el audio de esa carpeta al iniciar; la DLL no contiene audio.
-4. Configgy es opcional.
+4. Pulsa Y en el juego para abrir el menú de configuración.
 5. Comprueba que no haya otro `Sandevistan.dll` en otra carpeta de plugins.
 
 ## Configuración
 
-El GUID del plugin es `com.sadevgod.sandevistan` y su configuración runtime es `BepInEx/config/com.sadevgod.sandevistan.cfg`. Configgy puede exponer las 43 entradas BepInEx. Thorn expone **37 de 43**; las dos entradas de `Enemies` y las cuatro de `Cyberpsychosis` solo están disponibles mediante la configuración BepInEx y Configgy. Thorn también descubre automáticamente `SandevistanEnergyHudModule`, así que **Sandevistan Energy** puede activarse y configurarse desde el HUD/cliente Thorn. Las antiguas opciones `HUD.Enabled` y `HUD.AccentColor` fueron retiradas junto al panel; Thorn es el único indicador de energía.
+El GUID del plugin es `com.sadevgod.sandevistan` y su configuración runtime es `BepInEx/config/com.sadevgod.sandevistan.cfg`. El menú del mod (Y) puede exponer las 43 entradas BepInEx. Thorn expone **37 de 43**; las dos entradas de `Enemies` y las cuatro de `Cyberpsychosis` solo están disponibles mediante la configuración BepInEx y el menú del mod. Thorn también descubre automáticamente `SandevistanEnergyHudModule`, así que **Sandevistan Energy** puede activarse y configurarse desde el HUD/cliente Thorn. Las antiguas opciones `HUD.Enabled` y `HUD.AccentColor` fueron retiradas junto al panel; Thorn es el único indicador de energía.
 
 ### Migrar una configuración existente
 
@@ -171,7 +171,7 @@ Los colores aceptan `#RRGGBB`. Un valor inválido vuelve al color predeterminado
 
 - **Source-movement-ultrakill (bhop):** mientras Sandevistan está activo, el mod desactiva temporalmente la entrada `ModEnabled` de ese mod y restaura el valor anterior al desactivar, cambiar de escena o cerrar el plugin. Ambos escriben la velocidad del Rigidbody del jugador; ejecutarlos a la vez reintroduciría una velocidad ya escalada.
 - **Polarite / juego en red:** no soportado. El mod no sincroniza jugadores remotos ni modifica `NetworkPlayer`.
-- **Configgy:** opcional; lee y escribe las mismas entradas BepInEx.
+- **Menú del mod (Y):** lee y escribe las entradas BepInEx.
 - **Thorn:** obligatorio en runtime y en compilación.
 
 ## Verificación

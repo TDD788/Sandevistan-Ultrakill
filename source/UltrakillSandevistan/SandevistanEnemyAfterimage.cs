@@ -18,17 +18,20 @@ internal sealed class SandevistanTrailSettings
     internal float Opacity = 0.9f;
     internal float Intensity = 1.6f;
     internal float FadeExponent = 2f;
+    internal float FadeDistance = 30f;
     internal float Scale = 1f;
     internal Vector3 Offset = Vector3.zero;
     internal Quaternion Rotation = Quaternion.identity;
     internal int Quality = 2;
     internal int SnapshotCount = 40;
-    internal Color[] Colors = new Color[4]
+    internal Color[] Colors = new Color[6]
     {
         new Color(1f, 0.96f, 0.37f, 1f),
         new Color(0.24f, 1f, 0.43f, 1f),
         new Color(0.09f, 0.78f, 1f, 1f),
-        new Color(0.71f, 0.29f, 1f, 1f)
+        new Color(0.71f, 0.29f, 1f, 1f),
+        new Color(1f, 0f, 1f, 1f),
+        new Color(0f, 1f, 1f, 1f)
     };
 }
 
@@ -381,7 +384,7 @@ internal sealed class SandevistanEnemyAfterimage
 
         snapshot.SpawnedAt = now;
         snapshot.Lifetime = Mathf.Max(0.01f, settings.Lifetime);
-        ApplySnapshotColor(snapshot, 0f, settings);
+        ApplySnapshotColor(snapshot, 0f, settings, Camera.main);
         snapshot.Root.SetActive(true);
         _activeSnapshots.Add(snapshot);
         _lastEnemyPosition = _enemyRoot.position;
@@ -618,6 +621,7 @@ internal sealed class SandevistanEnemyAfterimage
 
     private void UpdateSnapshots(float now, SandevistanTrailSettings settings)
     {
+        Camera camera = Camera.main;
         for (int i = _activeSnapshots.Count - 1; i >= 0; i--)
         {
             Snapshot snapshot = _activeSnapshots[i];
@@ -636,14 +640,15 @@ internal sealed class SandevistanEnemyAfterimage
                 continue;
             }
 
-            ApplySnapshotColor(snapshot, age, settings);
+            ApplySnapshotColor(snapshot, age, settings, camera);
         }
     }
 
     private static void ApplySnapshotColor(
         Snapshot snapshot,
         float age,
-        SandevistanTrailSettings settings)
+        SandevistanTrailSettings settings,
+        Camera camera)
     {
         float clampedAge = Mathf.Clamp01(age);
         Color color = GetGradientColor(clampedAge, settings.Colors) *
@@ -651,6 +656,14 @@ internal sealed class SandevistanEnemyAfterimage
         color.a = Mathf.Clamp01(settings.Opacity) * Mathf.Pow(
             1f - clampedAge,
             Mathf.Clamp(settings.FadeExponent, 0.5f, 4f));
+        // Distance fade: echoes farther than FadeDistance disappear.
+        // 0 disables distance fading (time-based fade only).
+        float fadeDistance = Mathf.Clamp(settings.FadeDistance, 0f, 100f);
+        if (fadeDistance > 0f && camera != null && snapshot.Root != null)
+        {
+            float dist = Vector3.Distance(camera.transform.position, snapshot.Root.transform.position);
+            color.a *= Mathf.Clamp01(1f - dist / fadeDistance);
+        }
 
         float birth = 1f - SandevistanFx.Smooth(clampedAge / 0.18f);
         float alpha = color.a;
@@ -674,7 +687,7 @@ internal sealed class SandevistanEnemyAfterimage
 
     private static Color GetGradientColor(float age, Color[] colors)
     {
-        float segment = Mathf.Clamp01(age) * 3f;
+        float segment = Mathf.Clamp01(age) * 5f;
         if (segment < 1f)
         {
             return Color.Lerp(colors[0], colors[1], segment);
@@ -683,13 +696,21 @@ internal sealed class SandevistanEnemyAfterimage
         {
             return Color.Lerp(colors[1], colors[2], segment - 1f);
         }
-        return Color.Lerp(colors[2], colors[3], segment - 2f);
+        if (segment < 3f)
+        {
+            return Color.Lerp(colors[2], colors[3], segment - 2f);
+        }
+        if (segment < 4f)
+        {
+            return Color.Lerp(colors[3], colors[4], segment - 3f);
+        }
+        return Color.Lerp(colors[4], colors[5], segment - 4f);
     }
 
     private static float QualityIntervalScale(int quality)
     {
-        int clampedQuality = Mathf.Clamp(quality, 1, 3);
-        return clampedQuality == 1 ? 1.35f : clampedQuality == 3 ? 0.78f : 1f;
+        int clampedQuality = Mathf.Clamp(quality, 1, 4);
+        return clampedQuality == 1 ? 1.35f : clampedQuality == 4 ? 0.55f : clampedQuality == 3 ? 0.78f : 1f;
     }
 
     private void RecycleOrDestroy(Snapshot snapshot)

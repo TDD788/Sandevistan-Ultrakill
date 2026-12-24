@@ -28,8 +28,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private static SandevistanPlugin _instance;
 	private bool _configExistedAtStartup;
 
-	internal static float PlayerDeltaFactor = 0.95f;
-	internal static float PlayerFixedDeltaFactor = 0.95f;
+	internal static float PlayerDeltaFactor = 1f;
+	internal static float PlayerFixedDeltaFactor = 1f;
 
 	private const float TimeEpsilon = 0.0001f;
 
@@ -117,7 +117,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		capacity = cyberpsychosis
 			? _instance._cyberpsychosisClip != null
 				? Mathf.Max(1f, _instance._cyberpsychosisClip.length)
-				: Mathf.Clamp(_instance._cyberpsychosisDuration.Value, 1f, 600f)
+				: Mathf.Clamp(_instance._cyberpsychosisDuration.Value, 1f, 300f)
 			: Mathf.Clamp(_instance._maxEnergySeconds.Value, 1f, 60f);
 		remaining = Mathf.Clamp(_instance._energyRemaining, 0f, capacity);
 		active = IsActive;
@@ -170,83 +170,92 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 	}
 
-	private ConfigEntry<KeyCode> _toggleKey;
-	private ConfigEntry<KeyCode> _configMenuKey;
-	private bool _configMenuOpen;
+	private SandevistanConfig.ConfigEntry<KeyCode> _toggleKey;
+	private SandevistanConfig.ConfigEntry<KeyCode> _configMenuKey;
+	private SandevistanConfigMenu _configMenu;
 
-	private ConfigEntry<float> _targetTimeScale;
+	private SandevistanConfig.ConfigEntry<float> _targetTimeScale;
 
-	private ConfigEntry<float> _playerSpeedFactor;
+	private SandevistanConfig.ConfigEntry<float> _playerSpeedFactor;
 
-	private ConfigEntry<bool> _debugLog;
+	private SandevistanConfig.ConfigEntry<bool> _debugLog;
 
-	private ConfigEntry<bool> _visualsEnabled;
+	private SandevistanConfig.ConfigEntry<bool> _visualsEnabled;
 
-	private ConfigEntry<bool> _afterimagesEnabled;
+	private SandevistanConfig.ConfigEntry<bool> _afterimagesEnabled;
 
-	private ConfigEntry<bool> _worldEffectsEnabled;
+	private SandevistanConfig.ConfigEntry<bool> _worldEffectsEnabled;
 
-	private ConfigEntry<bool> _temporalFilterEnabled;
+	private SandevistanConfig.ConfigEntry<bool> _temporalFilterEnabled;
 
 
-	private ConfigEntry<bool> _enemySandevistanEnabled;
-	private ConfigEntry<float> _enemySandevistanChance;
+	private SandevistanConfig.ConfigEntry<bool> _enemySandevistanEnabled;
+	private SandevistanConfig.ConfigEntry<float> _enemySandevistanChance;
 
-	private ConfigEntry<bool> _cyberpsychosisEnabled;
-	private ConfigEntry<float> _cyberpsychosisChance;
-	private ConfigEntry<float> _cyberpsychosisPlayerSpeed;
-	private ConfigEntry<float> _cyberpsychosisDuration;
-	private ConfigEntry<bool> _cyberpsychosisKillOnEmpty;
-	private ConfigEntry<float> _cyberpsychosisLockoutSeconds;
-	private ConfigEntry<float> _coinRedirectDelaySeconds;
+	private SandevistanConfig.ConfigEntry<bool> _cyberpsychosisEnabled;
+	private SandevistanConfig.ConfigEntry<float> _cyberpsychosisChance;
+	private SandevistanConfig.ConfigEntry<float> _cyberpsychosisPlayerSpeed;
+	private SandevistanConfig.ConfigEntry<float> _cyberpsychosisDuration;
+	private SandevistanConfig.ConfigEntry<bool> _cyberpsychosisKillOnEmpty;
+	private SandevistanConfig.ConfigEntry<float> _cyberpsychosisLockoutSeconds;
+	private SandevistanConfig.ConfigEntry<float> _coinRedirectDelaySeconds;
 
-	private ConfigEntry<float> _maxEnergySeconds;
+	private SandevistanConfig.ConfigEntry<float> _maxEnergySeconds;
 
-	private ConfigEntry<float> _rechargeSeconds;
+	private SandevistanConfig.ConfigEntry<float> _rechargeSeconds;
 
-	private ConfigEntry<float> _trailInterval;
+	private SandevistanConfig.ConfigEntry<float> _trailInterval;
 
-	private ConfigEntry<float> _fadeDuration;
+	private SandevistanConfig.ConfigEntry<float> _fadeDuration;
 
-	private ConfigEntry<int> _maxGhosts;
+	private SandevistanConfig.ConfigEntry<int> _maxGhosts;
 
-	private ConfigEntry<float> _ghostSpacing;
+	private SandevistanConfig.ConfigEntry<float> _ghostSpacing;
 
-	private ConfigEntry<float> _ghostOpacity;
+	private SandevistanConfig.ConfigEntry<float> _ghostOpacity;
 
-	private ConfigEntry<float> _ghostIntensity;
+	private SandevistanConfig.ConfigEntry<float> _ghostIntensity;
 
-	private ConfigEntry<float> _ghostFadeExponent;
+	private SandevistanConfig.ConfigEntry<float> _ghostFadeExponent;
 
-	private ConfigEntry<float> _ghostOffsetX;
-	private ConfigEntry<float> _ghostOffsetY;
-	private ConfigEntry<float> _ghostOffsetZ;
-	private ConfigEntry<float> _ghostPitch;
-	private ConfigEntry<float> _ghostYaw;
-	private ConfigEntry<float> _ghostRoll;
-	private ConfigEntry<float> _ghostScale;
+	private SandevistanConfig.ConfigEntry<float> _ghostFadeDistance;
 
-	private ConfigEntry<string> _trailColor1;
-	private ConfigEntry<string> _trailColor2;
-	private ConfigEntry<string> _trailColor3;
-	private ConfigEntry<string> _trailColor4;
+	private SandevistanConfig.ConfigEntry<float> _ghostOffsetX;
+	private SandevistanConfig.ConfigEntry<float> _ghostOffsetY;
+	private SandevistanConfig.ConfigEntry<float> _ghostOffsetZ;
+	private SandevistanConfig.ConfigEntry<float> _ghostPitch;
+	private SandevistanConfig.ConfigEntry<float> _ghostYaw;
+	private SandevistanConfig.ConfigEntry<float> _ghostRoll;
+	private SandevistanConfig.ConfigEntry<float> _ghostScale;
 
-	private ConfigEntry<float> _sfxVolume;
-	private ConfigEntry<float> _activationFlashIntensity;
-	private ConfigEntry<float> _cameraFovIntensity;
-	private ConfigEntry<int> _visualQuality;
-	private ConfigEntry<float> _temporalFilterStrength;
-	private ConfigEntry<float> _cameraClearance;
+	private SandevistanConfig.ConfigEntry<string> _trailColor1;
+	private SandevistanConfig.ConfigEntry<string> _trailColor2;
+	private SandevistanConfig.ConfigEntry<string> _trailColor3;
+	private SandevistanConfig.ConfigEntry<string> _trailColor4;
+	private SandevistanConfig.ConfigEntry<string> _trailColor5;
+	private SandevistanConfig.ConfigEntry<string> _trailColor6;
+	private SandevistanConfig.ConfigEntry<string> _visualPreset;
+	private SandevistanConfig.ConfigEntry<bool> _glitchChromaticAberration;
+	private SandevistanConfig.ConfigEntry<float> _chromaticAberrationIntensity;
+	private SandevistanConfig.ConfigEntry<float> _screenTearIntensity;
+	private SandevistanConfig.ConfigEntry<float> _afterimageTrailMultiplier;
 
-	private ConfigEntry<string> _temporalFilterColor;
-	private ConfigEntry<string> _worldAmbientColor;
-	private ConfigEntry<string> _activationFlashColor;
+	private SandevistanConfig.ConfigEntry<float> _sfxVolume;
+	private SandevistanConfig.ConfigEntry<float> _activationFlashIntensity;
+	private SandevistanConfig.ConfigEntry<float> _cameraFovIntensity;
+	private SandevistanConfig.ConfigEntry<int> _visualQuality;
+	private SandevistanConfig.ConfigEntry<float> _temporalFilterStrength;
+	private SandevistanConfig.ConfigEntry<float> _cameraClearance;
 
-	private ConfigEntry<bool> _glitchEnabled;
+	private SandevistanConfig.ConfigEntry<string> _temporalFilterColor;
+	private SandevistanConfig.ConfigEntry<string> _worldAmbientColor;
+	private SandevistanConfig.ConfigEntry<string> _activationFlashColor;
 
-	private ConfigEntry<float> _glitchStrength;
-	private ConfigEntry<float> _cyberFxIntensity;
-	private ConfigEntry<bool> _screenDistortion;
+	private SandevistanConfig.ConfigEntry<bool> _glitchEnabled;
+
+	private SandevistanConfig.ConfigEntry<float> _glitchStrength;
+	private SandevistanConfig.ConfigEntry<float> _cyberFxIntensity;
+	private SandevistanConfig.ConfigEntry<bool> _screenDistortion;
 	private readonly SandevistanCyberFx _cyberFx = new SandevistanCyberFx();
 	private readonly SandevistanRibbon _ribbon = new SandevistanRibbon();
 	private ScreenGlitchFilter _screenGlitch;
@@ -267,17 +276,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private Shader _ghostShader;
 
 	private Renderer[] _playerRenderers;
-	private readonly List<GameObject> _cyberHallucinations = new List<GameObject>();
-	private readonly Dictionary<GameObject, float> _cyberHallucinationBorn = new Dictionary<GameObject, float>();
-	private Material _cyberHallucinationMaterial;
-	private float _nextCyberHallucinationTime;
-	private Type _v2Type;
-	private Assembly _gameAssembly;
-	private Transform _v2ModelTemplate;
-	private readonly List<(object Enemy, Material[][] Originals, float Born)> _skinnedEnemies = new();
-	private float _nextEnemySkinTime;
-	private int _lastEnemyCount;
-	private int _enemiesSinceV2Skin;
+	private readonly SandevistanHallucinations _hallucinations = new SandevistanHallucinations();
+	private SandevistanConfig.ConfigEntry<float> _hallucinationBonus;
+	private SandevistanConfig.ConfigEntry<int> _maxHallucinations;
 
 	private Camera _playerCamera;
 
@@ -358,12 +359,14 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private Color _lastAppliedAmbientGroundColor;
 
-	private static readonly Color[] Palette = new Color[4]
+	private static readonly Color[] Palette = new Color[6]
 	{
 		new Color(0.04f, 0.95f, 1f, 1f),
 		new Color(0.05f, 1f, 0.62f, 1f),
 		new Color(0.08f, 0.32f, 1f, 1f),
-		new Color(0.24f, 1f, 0.32f, 1f)
+		new Color(0.24f, 1f, 0.32f, 1f),
+		new Color(1f, 0f, 1f, 1f),
+		new Color(0f, 1f, 1f, 1f)
 	};
 
 	private static readonly int ColorPropertyId = Shader.PropertyToID("_Color");
@@ -383,7 +386,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private bool _cyberpsychosisActive;
 	private bool _cyberpsychosisAudioPaused;
 	private bool _cyberpsychosisAudioStarted;
-	private ConfigEntry<bool> _sourceBhopEnabledEntry;
+	private SandevistanConfig.ConfigEntry<bool> _sourceBhopEnabledEntry;
 	private bool _sourceBhopOriginalEnabled;
 	private bool _sourceBhopSuspended;
 	private float _nextPatchRetryTime;
@@ -468,98 +471,131 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private void Awake()
 	{
 		_instance = this;
-		_configExistedAtStartup = File.Exists(Config.ConfigFilePath);
-		_toggleKey = Config.Bind<KeyCode>("Controls", "ToggleKey", KeyCode.LeftShift,
+		try
+		{
+		try
+		{
+			// Use BepInEx ConfigFile so Configgy can see/edit settings, while our custom menu still works.
+			SandevistanConfig.Initialize(Config);
+			_configExistedAtStartup = File.Exists(SandevistanConfig.FilePath);
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Sandevistan config failed to initialize: " + exception.Message);
+		}
+		_toggleKey = SandevistanConfig.Bind<KeyCode>("Controls", "ToggleKey", KeyCode.LeftShift,
 			"Activation key (default LeftShift).");
-		_configMenuKey = Config.Bind<KeyCode>("Controls", "ConfigMenuKey", KeyCode.Y,
+		_configMenuKey = SandevistanConfig.Bind<KeyCode>("Controls", "ConfigMenuKey", KeyCode.Y,
 			"Key to open the in-game configuration menu (default Y).");
-		_targetTimeScale = Config.Bind<float>("Time", "EnemyWorldRatio", 0.01f,
+		_targetTimeScale = SandevistanConfig.Bind<float>("Time", "EnemyWorldRatio", 0.01f,
 			new ConfigDescription("World time ratio while Sandevistan is active.", new AcceptableValueRange<float>(0.01f, 0.9f)));
-		_playerSpeedFactor = Config.Bind<float>("Time", "PlayerSpeedRatio", 0.95f,
+		_playerSpeedFactor = SandevistanConfig.Bind<float>("Time", "PlayerSpeedRatio", 0.95f,
 			new ConfigDescription("Player temporal rate only. Does not change jump force, gravity, acceleration, or movement physics parameters.", new AcceptableValueRange<float>(0.4f, 1f)));
-		_debugLog = Config.Bind<bool>("Debug", "DebugLog", false, "Log diagnostic movement and timing information.");
-		_visualsEnabled = Config.Bind<bool>("Visuals", "Enabled", true, "Master switch for Sandevistan visual effects.");
-		_afterimagesEnabled = Config.Bind<bool>("Trail", "Enabled", true, "Enable the player afterimage trail.");
-		_worldEffectsEnabled = Config.Bind<bool>("Visuals", "WorldEffects", true, "Enable the subtle ambient color pulse.");
-		_temporalFilterEnabled = Config.Bind<bool>("Visuals", "TemporalFilterEnabled", true, "Enable the camera-space temporal perception filter.");
-		_enemySandevistanEnabled = Config.Bind<bool>("Enemies", "SandevistanEnabled", true,
+		_debugLog = SandevistanConfig.Bind<bool>("Debug", "DebugLog", false, "Log diagnostic movement and timing information.");
+		_visualsEnabled = SandevistanConfig.Bind<bool>("Visuals", "Enabled", true, "Master switch for Sandevistan visual effects.");
+		_afterimagesEnabled = SandevistanConfig.Bind<bool>("Trail", "Enabled", true, "Enable the player afterimage trail.");
+		_worldEffectsEnabled = SandevistanConfig.Bind<bool>("Visuals", "WorldEffects", true, "Enable the subtle ambient color pulse.");
+		_temporalFilterEnabled = SandevistanConfig.Bind<bool>("Visuals", "TemporalFilterEnabled", true, "Enable the camera-space temporal perception filter.");
+		_enemySandevistanEnabled = SandevistanConfig.Bind<bool>("Enemies", "EnemySandevistanEnabled", true,
 			"Allow enemies permanently designated at spawn to use their own Sandevistan while the player's is active.");
-		_enemySandevistanChance = Config.Bind<float>("Enemies", "SandevistanChance", 0.10f,
+		_enemySandevistanChance = SandevistanConfig.Bind<float>("Enemies", "SandevistanChance", 0.10f,
 			new ConfigDescription("One OS-entropy roll when each enemy spawns (0.10 = 10%). The result is kept for that enemy's lifetime and is never rerolled on activation.", new AcceptableValueRange<float>(0f, 1f)));
-		_cyberpsychosisEnabled = Config.Bind<bool>("Cyberpsychosis", "Enabled", true,
+		_cyberpsychosisEnabled = SandevistanConfig.Bind<bool>("Cyberpsychosis", "Enabled", true,
 			"Rare cyberpsychosis event when activating Sandevistan.");
-		_cyberpsychosisChance = Config.Bind<float>("Cyberpsychosis", "Chance", 0.05f,
+		_cyberpsychosisChance = SandevistanConfig.Bind<float>("Cyberpsychosis", "Chance", 0.05f,
 			new ConfigDescription("Probability of cyberpsychosis on each activation (0.05 = 5%).", new AcceptableValueRange<float>(0f, 1f)));
-		_cyberpsychosisPlayerSpeed = Config.Bind<float>("Cyberpsychosis", "PlayerSpeedRatio", 1.15f,
+		_cyberpsychosisPlayerSpeed = SandevistanConfig.Bind<float>("Cyberpsychosis", "CyberpsychosisPlayerSpeed", 1.15f,
 			new ConfigDescription("Player temporal rate during cyberpsychosis.", new AcceptableValueRange<float>(0.4f, 2f)));
-		_cyberpsychosisDuration = Config.Bind<float>("Cyberpsychosis", "DurationSeconds", 262f,
-			new ConfigDescription("Fallback cyberpsychosis duration when no audio clip exists. With the clip, its actual length is used and pauses stop both clocks.", new AcceptableValueRange<float>(1f, 600f)));
-		_cyberpsychosisKillOnEmpty = Config.Bind<bool>("Cyberpsychosis", "KillOnEmpty", true,
+		_cyberpsychosisDuration = SandevistanConfig.Bind<float>("Cyberpsychosis", "DurationSeconds", 262f,
+			new ConfigDescription("Fallback cyberpsychosis duration when no audio clip exists. With the clip, its actual length is used and pauses stop both clocks.", new AcceptableValueRange<float>(1f, 300f)));
+		_cyberpsychosisKillOnEmpty = SandevistanConfig.Bind<bool>("Cyberpsychosis", "KillOnEmpty", true,
 			"When cyberpsychosis energy runs out: true = player dies (default behavior), false = forced deactivation plus a lockout cooldown.");
-		_cyberpsychosisLockoutSeconds = Config.Bind<float>("Cyberpsychosis", "LockoutSeconds", 20f,
-			new ConfigDescription("Seconds the player cannot reactivate Sandevistan after cyberpsychosis ends without death (only when KillOnEmpty is false).", new AcceptableValueRange<float>(1f, 600f)));
-		_coinRedirectDelaySeconds = Config.Bind<float>("Combat", "CoinRedirectDelaySeconds", 0.5f,
+		_cyberpsychosisLockoutSeconds = SandevistanConfig.Bind<float>("Cyberpsychosis", "LockoutSeconds", 20f,
+			new ConfigDescription("Seconds the player cannot reactivate Sandevistan after cyberpsychosis ends without death (only when KillOnEmpty is false).", new AcceptableValueRange<float>(1f, 120f)));
+		_coinRedirectDelaySeconds = SandevistanConfig.Bind<float>("Combat", "CoinRedirectDelaySeconds", 0.5f,
 			new ConfigDescription("Seconds before a coin redirect (to an enemy or the next coin) fires while Sandevistan is active. 0 keeps the game's original timing.", new AcceptableValueRange<float>(0f, 2f)));
-		_maxEnergySeconds = Config.Bind<float>("Energy", "CapacitySeconds", 6f,
+		_maxEnergySeconds = SandevistanConfig.Bind<float>("Energy", "CapacitySeconds", 6f,
 			new ConfigDescription("Maximum continuous activation time in seconds.", new AcceptableValueRange<float>(1f, 60f)));
-		_rechargeSeconds = Config.Bind<float>("Energy", "RechargeSeconds", 8f,
+		_rechargeSeconds = SandevistanConfig.Bind<float>("Energy", "RechargeSeconds", 8f,
 			new ConfigDescription("Time required to fully recharge the energy reserve.", new AcceptableValueRange<float>(1f, 120f)));
-		_trailInterval = Config.Bind<float>("Trail", "SampleInterval", 0.03f,
+		_trailInterval = SandevistanConfig.Bind<float>("Trail", "SampleInterval", 0.03f,
 			new ConfigDescription("Real-time interval between afterimage samples, in seconds.", new AcceptableValueRange<float>(0.02f, 0.2f)));
-		_fadeDuration = Config.Bind<float>("Trail", "AfterimageLifetime", 0.5f,
+		_fadeDuration = SandevistanConfig.Bind<float>("Trail", "AfterimageLifetime", 0.5f,
 			new ConfigDescription("How long each afterimage remains visible, in seconds.", new AcceptableValueRange<float>(0.08f, 1.5f)));
-		_maxGhosts = Config.Bind<int>("Trail", "AfterimageCount", 40,
-			new ConfigDescription("Maximum number of simultaneous afterimages.", new AcceptableValueRange<int>(1, 96)));
-		_ghostSpacing = Config.Bind<float>("Trail", "AfterimageSpacing", 0.2f,
+		_maxGhosts = SandevistanConfig.Bind<int>("Trail", "AfterimageCount", 40,
+			new ConfigDescription("Maximum number of simultaneous afterimages before older snapshots are reused.", new AcceptableValueRange<int>(1, 150)));
+		_ghostSpacing = SandevistanConfig.Bind<float>("Trail", "AfterimageSpacing", 0.2f,
 			new ConfigDescription("Minimum player travel distance before another afterimage is created.", new AcceptableValueRange<float>(0.05f, 2f)));
-		_ghostOpacity = Config.Bind<float>("Trail", "AfterimageOpacity", 0.9f,
+		_ghostOpacity = SandevistanConfig.Bind<float>("Trail", "AfterimageOpacity", 0.9f,
 			new ConfigDescription("Maximum opacity of a newly created afterimage.", new AcceptableValueRange<float>(0f, 1f)));
-		_ghostIntensity = Config.Bind<float>("Trail", "Intensity", 1.6f,
+		_ghostIntensity = SandevistanConfig.Bind<float>("Trail", "Intensity", 1.6f,
 			new ConfigDescription("Brightness multiplier for the afterimage colors.", new AcceptableValueRange<float>(0.5f, 3f)));
-		_ghostFadeExponent = Config.Bind<float>("Trail", "FadeExponent", 2f,
-			new ConfigDescription("Controls how quickly afterimages fade. Higher values keep them brighter for longer, then fade more sharply.", new AcceptableValueRange<float>(0.5f, 4f)));
-		_ghostOffsetX = Config.Bind<float>("Trail", "AfterimageOffsetX", 0f,
+		_ghostFadeExponent = SandevistanConfig.Bind<float>("Trail", "FadeExponent", 2f,
+			new ConfigDescription("Controls the time-based fade curve. Higher values reduce opacity more quickly; lower values preserve opacity longer.", new AcceptableValueRange<float>(0.5f, 4f)));
+		_ghostFadeDistance = SandevistanConfig.Bind<float>("Trail", "AfterimageFadeDistance", 30f,
+			new ConfigDescription("World distance at which afterimages fully disappear. 0 disables distance fading (only time-based fade applies).", new AcceptableValueRange<float>(0f, 100f)));
+		_ghostOffsetX = SandevistanConfig.Bind<float>("Trail", "AfterimageOffsetX", 0f,
 			new ConfigDescription("Manual local right/left offset of the whole afterimage model.", new AcceptableValueRange<float>(-5f, 5f)));
-		_ghostOffsetY = Config.Bind<float>("Trail", "AfterimageOffsetY", 0f,
+		_ghostOffsetY = SandevistanConfig.Bind<float>("Trail", "AfterimageOffsetY", 0f,
 			new ConfigDescription("Manual local up/down offset of the whole afterimage model.", new AcceptableValueRange<float>(-5f, 5f)));
-		_ghostOffsetZ = Config.Bind<float>("Trail", "AfterimageOffsetZ", 0f,
+		_ghostOffsetZ = SandevistanConfig.Bind<float>("Trail", "AfterimageOffsetZ", 0f,
 			new ConfigDescription("Manual local forward/back offset of the whole afterimage model.", new AcceptableValueRange<float>(-5f, 5f)));
-		_ghostPitch = Config.Bind<float>("Trail", "AfterimagePitch", 0f,
-			new ConfigDescription("Manual pitch rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
-		_ghostYaw = Config.Bind<float>("Trail", "AfterimageYaw", 0f,
-			new ConfigDescription("Manual yaw rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
-		_ghostRoll = Config.Bind<float>("Trail", "AfterimageRoll", 0f,
-			new ConfigDescription("Manual roll rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-180f, 180f)));
-		_ghostScale = Config.Bind<float>("Trail", "AfterimageScale", 1f,
+		_ghostPitch = SandevistanConfig.Bind<float>("Trail", "AfterimagePitch", 0f,
+			new ConfigDescription("Manual pitch rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-45f, 45f)));
+		_ghostYaw = SandevistanConfig.Bind<float>("Trail", "AfterimageYaw", 0f,
+			new ConfigDescription("Manual yaw rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-45f, 45f)));
+		_ghostRoll = SandevistanConfig.Bind<float>("Trail", "AfterimageRoll", 0f,
+			new ConfigDescription("Manual roll rotation of the whole afterimage model in degrees.", new AcceptableValueRange<float>(-45f, 45f)));
+		_ghostScale = SandevistanConfig.Bind<float>("Trail", "AfterimageScale", 1f,
 			new ConfigDescription("Visual afterimage scale. 1 matches the player; 2 is double size and 3 is triple size.", new AcceptableValueRange<float>(0.1f, 3f)));
-		_trailColor1 = Config.Bind<string>("Trail", "Color1", "#FFF45E", "First afterimage gradient color (hex, Edgerunners yellow).");
-		_trailColor2 = Config.Bind<string>("Trail", "Color2", "#3DFF6E", "Second afterimage gradient color (hex, Edgerunners green).");
-		_trailColor3 = Config.Bind<string>("Trail", "Color3", "#17C8FF", "Third afterimage gradient color (hex, Edgerunners cyan).");
-		_trailColor4 = Config.Bind<string>("Trail", "Color4", "#B44BFF", "Final afterimage gradient color (hex, Edgerunners violet).");
-		_sfxVolume = Config.Bind<float>("Audio", "Volume", 0.8f,
+		_trailColor1 = SandevistanConfig.Bind<string>("Trail", "Color1", "#FFF45E", "First afterimage gradient color (hex, Edgerunners yellow).");
+		_trailColor2 = SandevistanConfig.Bind<string>("Trail", "Color2", "#3DFF6E", "Second afterimage gradient color (hex, Edgerunners green).");
+		_trailColor3 = SandevistanConfig.Bind<string>("Trail", "Color3", "#17C8FF", "Third afterimage gradient color (hex, Edgerunners cyan).");
+		_trailColor4 = SandevistanConfig.Bind<string>("Trail", "Color4", "#B44BFF", "Final afterimage gradient color (hex, Edgerunners violet).");
+		_trailColor5 = SandevistanConfig.Bind<string>("Trail", "Color5", "#FF00FF", "Fifth afterimage gradient color (hex).");
+		_trailColor6 = SandevistanConfig.Bind<string>("Trail", "Color6", "#00FFFF", "Sixth afterimage gradient color (hex).");
+		_visualPreset = SandevistanConfig.Bind<string>("Trail", "VisualPreset", "Media", "Visual preset profile: Minima, Media, Alta, EdgeRunners.");
+		_glitchChromaticAberration = SandevistanConfig.Bind<bool>("Visuals", "GlitchChromaticAberration", false, "Split RGB channels on screen edges while Sandevistan is active.");
+		_chromaticAberrationIntensity = SandevistanConfig.Bind<float>("Visuals", "ChromaticAberrationIntensity", 0.4f, new ConfigDescription("Strength of the chromatic split.", new AcceptableValueRange<float>(0f, 1f)));
+		_screenTearIntensity = SandevistanConfig.Bind<float>("Visuals", "ScreenTearIntensity", 0.3f, new ConfigDescription("Amount of horizontal screen tearing during activation.", new AcceptableValueRange<float>(0f, 1f)));
+		_afterimageTrailMultiplier = SandevistanConfig.Bind<float>("Visuals", "AfterimageTrailMultiplier", 1f, new ConfigDescription("Multiplies how far afterimages stretch from the player path.", new AcceptableValueRange<float>(0.5f, 3f)));
+		_sfxVolume = SandevistanConfig.Bind<float>("Audio", "Volume", 0.8f,
 			new ConfigDescription("Volume of activation, deactivation, and active-loop sounds.", new AcceptableValueRange<float>(0f, 1f)));
-		_activationFlashIntensity = Config.Bind<float>("Visuals", "ActivationFlashIntensity", 0.55f,
+		_activationFlashIntensity = SandevistanConfig.Bind<float>("Visuals", "ActivationFlashIntensity", 0.55f,
 			new ConfigDescription("Intensity of the short activation/deactivation screen-edge pulse. Set to zero to disable it.", new AcceptableValueRange<float>(0f, 1f)));
-		_cameraFovIntensity = Config.Bind<float>("Camera", "SandevistanFov", 2f,
+		_cameraFovIntensity = SandevistanConfig.Bind<float>("Camera", "SandevistanFov", 2f,
 			new ConfigDescription("Temporary camera field-of-view increase in degrees. Set to zero to disable it.", new AcceptableValueRange<float>(0f, 4f)));
-		_visualQuality = Config.Bind<int>("Performance", "Quality", 2,
-			new ConfigDescription("Visual quality: 1 low, 2 balanced, 3 high. Affects trail density and afterimage count only.", new AcceptableValueRange<int>(1, 3)));
-		_temporalFilterStrength = Config.Bind<float>("Visuals", "TemporalFilterStrength", 0.32f,
+		_visualQuality = SandevistanConfig.Bind<int>("Performance", "Quality", 2,
+			new ConfigDescription("Visual quality: 1 low, 2 balanced, 3 high, 4 ultra. Controls trail density, snapshot count, and afterimage detail. Higher values use more memory.", new AcceptableValueRange<int>(1, 4)));
+		_temporalFilterStrength = SandevistanConfig.Bind<float>("Visuals", "TemporalFilterStrength", 0.32f,
 			new ConfigDescription("Strength of the camera-space temporal perception filter. Set to zero to disable its intensity.", new AcceptableValueRange<float>(0f, 0.5f)));
-		_cameraClearance = Config.Bind<float>("Camera", "AfterimageCameraClearance", 0.45f,
+		_cameraClearance = SandevistanConfig.Bind<float>("Camera", "AfterimageCameraClearance", 0.45f,
 			new ConfigDescription("Hide afterimage geometry that overlaps the camera's immediate space.", new AcceptableValueRange<float>(0.1f, 1.5f)));
-		_temporalFilterColor = Config.Bind<string>("Visuals", "TemporalFilterColor", "#3CE87C", "Camera filter tint (hex, Edgerunners green).");
-		_worldAmbientColor = Config.Bind<string>("Visuals", "WorldAmbientColor", "#0B2E1E", "Ambient world tint (hex, Edgerunners dark green).");
-		_activationFlashColor = Config.Bind<string>("Visuals", "ActivationFlashColor", "#1FEFFF", "Activation/deactivation flash color (hex).");
-		_glitchEnabled = Config.Bind<bool>("Visuals", "GlitchEffects", true,
+		_temporalFilterColor = SandevistanConfig.Bind<string>("Visuals", "TemporalFilterColor", "#3CE87C", "Camera filter tint (hex, Edgerunners green).");
+		_worldAmbientColor = SandevistanConfig.Bind<string>("Visuals", "WorldAmbientColor", "#0B2E1E", "Ambient world tint (hex, Edgerunners dark green).");
+		_activationFlashColor = SandevistanConfig.Bind<string>("Visuals", "ActivationFlashColor", "#1FEFFF", "Activation/deactivation flash color (hex).");
+		_glitchEnabled = SandevistanConfig.Bind<bool>("Visuals", "GlitchEffects", true,
 			"Enable the Cyberpunk-style screen glitch while Sandevistan is active.");
-		_glitchStrength = Config.Bind<float>("Visuals", "GlitchStrength", 0.6f,
+		_glitchStrength = SandevistanConfig.Bind<float>("Visuals", "GlitchStrength", 0.6f,
 			new ConfigDescription("Intensity of the screen-glitch interference. Ramps up as energy runs out and peaks before cyberpsychosis death. 0 disables it.", new AcceptableValueRange<float>(0f, 1f)));
-		_cyberFxIntensity = Config.Bind<float>("Visuals", "CyberFxIntensity", 1f,
+		_cyberFxIntensity = SandevistanConfig.Bind<float>("Visuals", "CyberFxIntensity", 1f,
 			new ConfigDescription("Speed lines, light tails and cyberpsychosis screen effects. 0 disables them; lower it if flashing images bother you.", new AcceptableValueRange<float>(0f, 1f)));
-		_screenDistortion = Config.Bind<bool>("Visuals", "ScreenDistortion", true,
+		_screenDistortion = SandevistanConfig.Bind<bool>("Visuals", "ScreenDistortion", true,
 			"RGB split and slice tearing of the game image. Turn off if the screen looks wrong.");
+		_hallucinationBonus = SandevistanConfig.Bind<float>("Cyberpsychosis", "HallucinationFrequencyBonus", 0.05f,
+			new ConfigDescription("Percent added to how often V2 visions appear.", new AcceptableValueRange<float>(0f, 100f)));
+		_maxHallucinations = SandevistanConfig.Bind<int>("Cyberpsychosis", "MaxHallucinations", 12,
+			new ConfigDescription("Most standing visions at once; the oldest is replaced.", new AcceptableValueRange<int>(1, 20)));
 		MigrateLegacyConfig();
+		// Older configs saved Y as the activation key, which is now the menu key.
+		if (_toggleKey.Value == _configMenuKey.Value)
+		{
+			_toggleKey.Value = KeyCode.LeftShift;
+			if (_configMenuKey.Value == KeyCode.LeftShift)
+			{
+				_configMenuKey.Value = KeyCode.Y;
+			}
+		}
 
 		TrackConfigEntry("VisualsEnabled", _visualsEnabled, ApplyVisualSettings);
 		TrackConfigEntry("AfterimagesEnabled", _afterimagesEnabled, ApplyVisualSettings);
@@ -572,7 +608,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("EnemySandevistanChance", _enemySandevistanChance);
 		TrackConfigEntry("CyberpsychosisEnabled", _cyberpsychosisEnabled);
 		TrackConfigEntry("CyberpsychosisChance", _cyberpsychosisChance);
-		TrackConfigEntry("CyberpsychosisPlayerSpeedRatio", _cyberpsychosisPlayerSpeed);
+		TrackConfigEntry("CyberpsychosisPlayerSpeed", _cyberpsychosisPlayerSpeed);
 		TrackConfigEntry("CyberpsychosisDurationSeconds", _cyberpsychosisDuration);
 		TrackConfigEntry("CyberpsychosisKillOnEmpty", _cyberpsychosisKillOnEmpty);
 		TrackConfigEntry("CyberpsychosisLockoutSeconds", _cyberpsychosisLockoutSeconds);
@@ -586,6 +622,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("AfterimageOpacity", _ghostOpacity, ApplyVisualSettings);
 		TrackConfigEntry("TrailIntensity", _ghostIntensity, ApplyVisualSettings);
 		TrackConfigEntry("FadeExponent", _ghostFadeExponent, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageFadeDistance", _ghostFadeDistance, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageOffsetX", _ghostOffsetX, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageOffsetY", _ghostOffsetY, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageOffsetZ", _ghostOffsetZ, ApplyVisualSettings);
@@ -597,6 +634,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("TrailColor2", _trailColor2, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor3", _trailColor3, ApplyVisualSettings);
 		TrackConfigEntry("TrailColor4", _trailColor4, ApplyVisualSettings);
+		TrackConfigEntry("TrailColor5", _trailColor5, ApplyVisualSettings);
+		TrackConfigEntry("TrailColor6", _trailColor6, ApplyVisualSettings);
+		TrackConfigEntry("VisualPreset", _visualPreset, ApplyVisualSettings);
 		TrackConfigEntry("SfxVolume", _sfxVolume, ApplyAudioSettings);
 		TrackConfigEntry("ActivationFlashIntensity", _activationFlashIntensity);
 		TrackConfigEntry("CameraFov", _cameraFovIntensity);
@@ -606,13 +646,25 @@ public class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("TemporalFilterColor", _temporalFilterColor, ApplyVisualSettings);
 		TrackConfigEntry("WorldAmbientColor", _worldAmbientColor, ApplyVisualSettings);
 		TrackConfigEntry("ActivationFlashColor", _activationFlashColor, ApplyVisualSettings);
+		TrackConfigEntry("GlitchChromaticAberration", _glitchChromaticAberration, ApplyVisualSettings);
+		TrackConfigEntry("ChromaticAberrationIntensity", _chromaticAberrationIntensity, ApplyVisualSettings);
+		TrackConfigEntry("ScreenTearIntensity", _screenTearIntensity, ApplyVisualSettings);
+		TrackConfigEntry("AfterimageTrailMultiplier", _afterimageTrailMultiplier, ApplyVisualSettings);
 		TrackConfigEntry("GlitchEffects", _glitchEnabled);
 		TrackConfigEntry("GlitchStrength", _glitchStrength, ApplyVisualSettings);
 		TrackConfigEntry("DebugLog", _debugLog);
 		ApplyPhysicsSettings();
 		ApplyVisualSettings();
-		SandevistanSettingsModule.SyncAllFromBepInEx();
-		Config.Save();
+		try
+		{
+			SandevistanSettingsModule.SyncAllFromSandevistanConfig();
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning("Sandevistan settings sync failed: " + exception.Message);
+		}
+		SandevistanConfig.Save();
+		_configMenu = new SandevistanConfigMenu(_configMenuKey, _toggleKey);
 		((Object)((Component)this).gameObject).hideFlags = (HideFlags)61;
 		_origFixedDelta = Time.fixedDeltaTime > TimeEpsilon ? Time.fixedDeltaTime : 0.02f;
 		_hasAppliedTimeSettings = false;
@@ -626,71 +678,33 @@ public class SandevistanPlugin : BaseUnityPlugin
 		SetupHarmony();
 		SceneManager.sceneLoaded += OnSceneLoaded;
 		Logger.LogInfo((object)("Sandevistan " + PluginVersion + " loaded with native world physics, isolated player velocity, and movement-mod compatibility safeguards."));
+		}
+		catch (Exception ex)
+		{
+			Logger.LogError("Sandevistan failed to initialize: " + ex);
+		}
 	}
 
 
 	private void MigrateLegacyConfig()
 	{
-		if (_configExistedAtStartup)
-		{
-			return;
-		}
-		string configDirectory = Path.GetDirectoryName(Config.ConfigFilePath);
-		string legacyPath = Path.Combine(configDirectory, "com.example.ultrakill.sandevistan.cfg");
-		if (!File.Exists(legacyPath))
-		{
-			return;
-		}
-
-		bool saveOnConfigSet = Config.SaveOnConfigSet;
-		try
-		{
-			Config.SaveOnConfigSet = false;
-			ConfigFile legacy = new ConfigFile(legacyPath, false);
-			Dictionary<ConfigDefinition, ConfigEntryBase> legacyEntries = new Dictionary<ConfigDefinition, ConfigEntryBase>();
-			foreach (ConfigEntryBase entry in ((IDictionary<ConfigDefinition, ConfigEntryBase>)legacy).Values)
-			{
-				legacyEntries[entry.Definition] = entry;
-			}
-			int migrated = 0;
-			foreach (KeyValuePair<ConfigDefinition, ConfigEntryBase> pair in Config)
-			{
-				if (legacyEntries.TryGetValue(pair.Key, out ConfigEntryBase oldEntry) &&
-					oldEntry.SettingType == pair.Value.SettingType)
-				{
-					pair.Value.BoxedValue = oldEntry.BoxedValue;
-					migrated++;
-				}
-			}
-
-			// The previous quadratic scale made 3 the practical player-sized value.
-			// Convert it to the new linear semantics instead of turning it into 3x.
-			ConfigDefinition scaleDefinition = new ConfigDefinition("Trail", "AfterimageScale");
-			if (legacyEntries.TryGetValue(scaleDefinition, out ConfigEntryBase legacyScale) &&
-				legacyScale.BoxedValue is float)
-			{
-				float oldScale = (float)legacyScale.BoxedValue;
-				_ghostScale.Value = Mathf.Clamp(oldScale * oldScale / 9f, 0.1f, 3f);
-			}
-			Config.Save();
-			Logger.LogInfo("Migrated " + migrated + " settings from " + legacyPath +
-				"; the legacy file was preserved and AfterimageScale uses linear sizing.");
-		}
-		catch (Exception exception)
-		{
-			Logger.LogWarning("Could not migrate the legacy Sandevistan configuration: " + exception.Message);
-		}
-		finally
-		{
-			Config.SaveOnConfigSet = saveOnConfigSet;
-		}
+		// El mod ahora usa su propio archivo Sandevistan.cfg junto al DLL.
+		// No hay migración desde el antiguo .cfg de BepInEx: SandevistanConfig.Load()
+		// ya se encarga de agregar nuevas variables y purgar obsoletas.
+		// Se conserva el método por compatibilidad de llamadas.
 	}
 
-	private void TrackConfigEntry<T>(string key, ConfigEntry<T> entry, Action onChanged = null)
+	private bool _suppressConfigCallbacks;
+
+	private void TrackConfigEntry<T>(string key, SandevistanConfig.ConfigEntry<T> entry, Action onChanged = null)
 	{
-		entry.SettingChanged += (sender, args) =>
+		entry.SettingChanged += value =>
 		{
-			SandevistanSettingsModule.SyncFromBepInEx(key, entry.Value);
+			if (_suppressConfigCallbacks)
+			{
+				return;
+			}
+			SandevistanSettingsModule.SyncFromSandevistanConfig(key, value);
 			onChanged?.Invoke();
 		};
 	}
@@ -716,7 +730,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"EnemySandevistanChance" => plugin._enemySandevistanChance.Value,
 			"CyberpsychosisEnabled" => plugin._cyberpsychosisEnabled.Value,
 			"CyberpsychosisChance" => plugin._cyberpsychosisChance.Value,
-			"CyberpsychosisPlayerSpeedRatio" => plugin._cyberpsychosisPlayerSpeed.Value,
+			"CyberpsychosisPlayerSpeed" => plugin._cyberpsychosisPlayerSpeed.Value,
 			"CyberpsychosisDurationSeconds" => plugin._cyberpsychosisDuration.Value,
 			"CyberpsychosisKillOnEmpty" => plugin._cyberpsychosisKillOnEmpty.Value,
 			"CyberpsychosisLockoutSeconds" => plugin._cyberpsychosisLockoutSeconds.Value,
@@ -730,6 +744,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"AfterimageOpacity" => plugin._ghostOpacity.Value,
 			"TrailIntensity" => plugin._ghostIntensity.Value,
 			"FadeExponent" => plugin._ghostFadeExponent.Value,
+			"AfterimageFadeDistance" => plugin._ghostFadeDistance.Value,
 			"AfterimageOffsetX" => plugin._ghostOffsetX.Value,
 			"AfterimageOffsetY" => plugin._ghostOffsetY.Value,
 			"AfterimageOffsetZ" => plugin._ghostOffsetZ.Value,
@@ -741,6 +756,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"TrailColor2" => plugin._trailColor2.Value,
 			"TrailColor3" => plugin._trailColor3.Value,
 			"TrailColor4" => plugin._trailColor4.Value,
+			"TrailColor5" => plugin._trailColor5.Value,
+			"TrailColor6" => plugin._trailColor6.Value,
+			"VisualPreset" => plugin._visualPreset.Value,
 			"SfxVolume" => plugin._sfxVolume.Value,
 			"ActivationFlashIntensity" => plugin._activationFlashIntensity.Value,
 			"CameraFov" => plugin._cameraFovIntensity.Value,
@@ -750,6 +768,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 			"TemporalFilterColor" => plugin._temporalFilterColor.Value,
 			"WorldAmbientColor" => plugin._worldAmbientColor.Value,
 			"ActivationFlashColor" => plugin._activationFlashColor.Value,
+			"GlitchChromaticAberration" => plugin._glitchChromaticAberration.Value,
+			"ChromaticAberrationIntensity" => plugin._chromaticAberrationIntensity.Value,
+			"ScreenTearIntensity" => plugin._screenTearIntensity.Value,
+			"AfterimageTrailMultiplier" => plugin._afterimageTrailMultiplier.Value,
 			"GlitchEffects" => plugin._glitchEnabled.Value,
 			"GlitchStrength" => plugin._glitchStrength.Value,
 			"DebugLog" => plugin._debugLog.Value,
@@ -778,7 +800,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "EnemySandevistanChance": plugin._enemySandevistanChance.Value = Convert.ToSingle(value); break;
 			case "CyberpsychosisEnabled": plugin._cyberpsychosisEnabled.Value = Convert.ToBoolean(value); break;
 			case "CyberpsychosisChance": plugin._cyberpsychosisChance.Value = Convert.ToSingle(value); break;
-			case "CyberpsychosisPlayerSpeedRatio": plugin._cyberpsychosisPlayerSpeed.Value = Convert.ToSingle(value); break;
+			case "CyberpsychosisPlayerSpeed": plugin._cyberpsychosisPlayerSpeed.Value = Convert.ToSingle(value); break;
 			case "CyberpsychosisDurationSeconds": plugin._cyberpsychosisDuration.Value = Convert.ToSingle(value); break;
 			case "CyberpsychosisKillOnEmpty": plugin._cyberpsychosisKillOnEmpty.Value = Convert.ToBoolean(value); break;
 			case "CyberpsychosisLockoutSeconds": plugin._cyberpsychosisLockoutSeconds.Value = Convert.ToSingle(value); break;
@@ -792,6 +814,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "AfterimageOpacity": plugin._ghostOpacity.Value = Convert.ToSingle(value); break;
 			case "TrailIntensity": plugin._ghostIntensity.Value = Convert.ToSingle(value); break;
 			case "FadeExponent": plugin._ghostFadeExponent.Value = Convert.ToSingle(value); break;
+			case "AfterimageFadeDistance": plugin._ghostFadeDistance.Value = Convert.ToSingle(value); break;
 			case "AfterimageOffsetX": plugin._ghostOffsetX.Value = Convert.ToSingle(value); break;
 			case "AfterimageOffsetY": plugin._ghostOffsetY.Value = Convert.ToSingle(value); break;
 			case "AfterimageOffsetZ": plugin._ghostOffsetZ.Value = Convert.ToSingle(value); break;
@@ -803,6 +826,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "TrailColor2": plugin._trailColor2.Value = value is Color colorTrailColor2 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor2) : Convert.ToString(value); break;
 			case "TrailColor3": plugin._trailColor3.Value = value is Color colorTrailColor3 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor3) : Convert.ToString(value); break;
 			case "TrailColor4": plugin._trailColor4.Value = value is Color colorTrailColor4 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor4) : Convert.ToString(value); break;
+			case "TrailColor5": plugin._trailColor5.Value = value is Color colorTrailColor5 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor5) : Convert.ToString(value); break;
+			case "TrailColor6": plugin._trailColor6.Value = value is Color colorTrailColor6 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor6) : Convert.ToString(value); break;
+			case "VisualPreset": plugin._visualPreset.Value = Convert.ToString(value); break;
 			case "SfxVolume": plugin._sfxVolume.Value = Convert.ToSingle(value); break;
 			case "ActivationFlashIntensity": plugin._activationFlashIntensity.Value = Convert.ToSingle(value); break;
 			case "CameraFov": plugin._cameraFovIntensity.Value = Convert.ToSingle(value); break;
@@ -812,6 +838,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 			case "TemporalFilterColor": plugin._temporalFilterColor.Value = value is Color colorTemporalFilterColor ? "#" + ColorUtility.ToHtmlStringRGB(colorTemporalFilterColor) : Convert.ToString(value); break;
 			case "WorldAmbientColor": plugin._worldAmbientColor.Value = value is Color colorWorldAmbientColor ? "#" + ColorUtility.ToHtmlStringRGB(colorWorldAmbientColor) : Convert.ToString(value); break;
 			case "ActivationFlashColor": plugin._activationFlashColor.Value = value is Color colorActivationFlashColor ? "#" + ColorUtility.ToHtmlStringRGB(colorActivationFlashColor) : Convert.ToString(value); break;
+			case "GlitchChromaticAberration": plugin._glitchChromaticAberration.Value = Convert.ToBoolean(value); break;
+			case "ChromaticAberrationIntensity": plugin._chromaticAberrationIntensity.Value = Convert.ToSingle(value); break;
+			case "ScreenTearIntensity": plugin._screenTearIntensity.Value = Convert.ToSingle(value); break;
+			case "AfterimageTrailMultiplier": plugin._afterimageTrailMultiplier.Value = Convert.ToSingle(value); break;
 			case "GlitchEffects": plugin._glitchEnabled.Value = Convert.ToBoolean(value); break;
 			case "GlitchStrength": plugin._glitchStrength.Value = Convert.ToSingle(value); break;
 			case "DebugLog": plugin._debugLog.Value = Convert.ToBoolean(value); break;
@@ -836,30 +866,45 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void ApplyVisualSettings()
 	{
+		// Apply preset silently first so it doesn't re-trigger callbacks (infinite recursion).
+		_suppressConfigCallbacks = true;
+		try
+		{
+			ApplyVisualPreset(_visualPreset.Value);
+		}
+		finally
+		{
+			_suppressConfigCallbacks = false;
+		}
+
 		Palette[0] = ParseColor(_trailColor1.Value, new Color(1f, 0.96f, 0.37f, 1f));
 		Palette[1] = ParseColor(_trailColor2.Value, new Color(0.24f, 1f, 0.43f, 1f));
 		Palette[2] = ParseColor(_trailColor3.Value, new Color(0.09f, 0.78f, 1f, 1f));
 		Palette[3] = ParseColor(_trailColor4.Value, new Color(0.71f, 0.29f, 1f, 1f));
+		Palette[4] = ParseColor(_trailColor5.Value, new Color(1f, 0f, 1f, 1f));
+		Palette[5] = ParseColor(_trailColor6.Value, new Color(0f, 1f, 1f, 1f));
+
 		SandevistanEnemyAfterimage.Configure(new SandevistanTrailSettings
 		{
 			Enabled = _visualsEnabled.Value && _afterimagesEnabled.Value,
 			SampleInterval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f),
 			Lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 1.5f),
-			SnapshotCount = Mathf.Clamp(_maxGhosts.Value, 1, 96),
+			SnapshotCount = Mathf.Clamp(_maxGhosts.Value, 1, 150),
 			Spacing = Mathf.Clamp(_ghostSpacing.Value, 0.05f, 2f),
 			Opacity = Mathf.Clamp01(_ghostOpacity.Value),
 			Intensity = Mathf.Clamp(_ghostIntensity.Value, 0.5f, 3f),
 			FadeExponent = Mathf.Clamp(_ghostFadeExponent.Value, 0.5f, 4f),
+			FadeDistance = Mathf.Clamp(_ghostFadeDistance.Value, 0f, 100f),
 			Scale = Mathf.Clamp(_ghostScale.Value, 0.1f, 3f),
 			Offset = new Vector3(
 				Mathf.Clamp(_ghostOffsetX.Value, -5f, 5f),
 				Mathf.Clamp(_ghostOffsetY.Value, -5f, 5f),
 				Mathf.Clamp(_ghostOffsetZ.Value, -5f, 5f)),
 			Rotation = Quaternion.Euler(
-				Mathf.Clamp(_ghostPitch.Value, -180f, 180f),
-				Mathf.Clamp(_ghostYaw.Value, -180f, 180f),
-				Mathf.Clamp(_ghostRoll.Value, -180f, 180f)),
-			Quality = Mathf.Clamp(_visualQuality.Value, 1, 3),
+				Mathf.Clamp(_ghostPitch.Value, -45f, 45f),
+				Mathf.Clamp(_ghostYaw.Value, -45f, 45f),
+				Mathf.Clamp(_ghostRoll.Value, -45f, 45f)),
+			Quality = Mathf.Clamp(_visualQuality.Value, 1, 4),
 			Colors = (Color[])Palette.Clone()
 		});
 		_temporalFilterTint = ParseColor(_temporalFilterColor.Value, new Color(0.24f, 0.91f, 0.49f, 1f));
@@ -871,6 +916,151 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 	}
 
+	/// <summary>
+	/// Applies a full visual preset profile. Presets override the individual
+	/// config values so a single pick changes trail, glitch, and screen style.
+	/// Presets: Minima, Media, Alta, EdgeRunners.
+	/// </summary>
+	private void ApplyVisualPreset(string preset)
+	{
+		// Alias de nombres viejos para no romper configs existentes.
+		switch (preset)
+		{
+			case "Minimal":
+			case "Low":
+				preset = "Minima";
+				break;
+			case "Balanced":
+			case "Medium":
+				preset = "Media";
+				break;
+			case "High":
+			case "Ultra":
+				preset = "Alta";
+				break;
+			case "Cyberpsycho":
+			case "EdgeRunners":
+				preset = "EdgeRunners";
+				break;
+		}
+
+		switch (preset)
+		{
+			case "Minima":
+				_trailInterval.Value = 0.1f;
+				_fadeDuration.Value = 0.3f;
+				_maxGhosts.Value = 10;
+				_ghostSpacing.Value = 0.5f;
+				_ghostOpacity.Value = 0.5f;
+				_ghostIntensity.Value = 1f;
+				_ghostFadeExponent.Value = 4f;
+				_ghostFadeDistance.Value = 15f;
+				_ghostScale.Value = 1f;
+				_visualQuality.Value = 1;
+				_temporalFilterStrength.Value = 0.1f;
+				_glitchChromaticAberration.Value = false;
+				_chromaticAberrationIntensity.Value = 0f;
+				_screenTearIntensity.Value = 0f;
+				_afterimageTrailMultiplier.Value = 0.5f;
+				break;
+
+			case "Alta":
+				_trailInterval.Value = 0.025f;
+				_fadeDuration.Value = 0.9f;
+				_maxGhosts.Value = 70;
+				_ghostSpacing.Value = 0.12f;
+				_ghostOpacity.Value = 0.85f;
+				_ghostIntensity.Value = 2f;
+				_ghostFadeExponent.Value = 2f;
+				_ghostFadeDistance.Value = 50f;
+				_ghostScale.Value = 1.1f;
+				_visualQuality.Value = 3;
+				_temporalFilterStrength.Value = 0.4f;
+				_glitchChromaticAberration.Value = true;
+				_chromaticAberrationIntensity.Value = 0.4f;
+				_screenTearIntensity.Value = 0.3f;
+				_afterimageTrailMultiplier.Value = 1.2f;
+				break;
+
+			case "EdgeRunners":
+				// EdgeRunners: máximo detalle visual y efectos especiales.
+				_trailInterval.Value = 0.015f;
+				_fadeDuration.Value = 1.4f;
+				_maxGhosts.Value = 150;
+				_ghostSpacing.Value = 0.05f;
+				_ghostOpacity.Value = 1f;
+				_ghostIntensity.Value = 3f;
+				_ghostFadeExponent.Value = 1.2f;
+				_ghostFadeDistance.Value = 100f;
+				_ghostScale.Value = 1.3f;
+				_visualQuality.Value = 4;
+				_temporalFilterStrength.Value = 0.55f;
+				_glitchChromaticAberration.Value = true;
+				_chromaticAberrationIntensity.Value = 0.9f;
+				_screenTearIntensity.Value = 0.8f;
+				_afterimageTrailMultiplier.Value = 1.8f;
+				break;
+
+			case "Media":
+			default:
+				_trailInterval.Value = 0.03f;
+				_fadeDuration.Value = 0.5f;
+				_maxGhosts.Value = 40;
+				_ghostSpacing.Value = 0.2f;
+				_ghostOpacity.Value = 0.9f;
+				_ghostIntensity.Value = 1.6f;
+				_ghostFadeExponent.Value = 2f;
+				_ghostFadeDistance.Value = 30f;
+				_ghostScale.Value = 1f;
+				_visualQuality.Value = 2;
+				_temporalFilterStrength.Value = 0.32f;
+				_glitchChromaticAberration.Value = false;
+				_chromaticAberrationIntensity.Value = 0.2f;
+				_screenTearIntensity.Value = 0.15f;
+				_afterimageTrailMultiplier.Value = 1f;
+				break;
+		}
+
+		// Paleta por preset.
+		switch (preset)
+		{
+			case "Minima":
+				_trailColor1.Value = "#FFFFFF";
+				_trailColor2.Value = "#D0D0D0";
+				_trailColor3.Value = "#A0A0A0";
+				_trailColor4.Value = "#707070";
+				_trailColor5.Value = "#505050";
+				_trailColor6.Value = "#303030";
+				break;
+			case "EdgeRunners":
+				// Paleta Edgerunners agresiva: amarillo->verde->cian->violeta->magenta->rosa.
+				_trailColor1.Value = "#FFF45E";
+				_trailColor2.Value = "#3DFF6E";
+				_trailColor3.Value = "#17C8FF";
+				_trailColor4.Value = "#B44BFF";
+				_trailColor5.Value = "#FF00FF";
+				_trailColor6.Value = "#FF2A6D";
+				break;
+			case "Alta":
+				_trailColor1.Value = "#FFF45E";
+				_trailColor2.Value = "#3DFF6E";
+				_trailColor3.Value = "#17C8FF";
+				_trailColor4.Value = "#B44BFF";
+				_trailColor5.Value = "#7A5CFF";
+				_trailColor6.Value = "#00FFFF";
+				break;
+			case "Media":
+			default:
+				_trailColor1.Value = "#FFF45E";
+				_trailColor2.Value = "#3DFF6E";
+				_trailColor3.Value = "#17C8FF";
+				_trailColor4.Value = "#B44BFF";
+				_trailColor5.Value = "#FF00FF";
+				_trailColor6.Value = "#00FFFF";
+				break;
+		}
+	}
+
 	private void OnDisable()
 	{
 		StopForShutdown();
@@ -878,6 +1068,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void OnDestroy()
 	{
+		_hallucinations.Shutdown();
+		_configMenu?.Destroy();
 		_ribbon.Destroy();
 		_cyberFx.Destroy();
 		if (_screenGlitch != null)
@@ -954,6 +1146,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
+		_configMenu?.Close();
+		_hallucinations.Clear();
 		Patches.CancelAllPendingPlayerInvokes();
 		if (IsActive)
 		{
@@ -1050,21 +1244,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			EnsurePlayer();
 		}
-		if (Input.GetKeyDown(_configMenuKey.Value))
-		{
-			_configMenuOpen = !_configMenuOpen;
-			if (_configMenuOpen)
-			{
-				Cursor.lockState = CursorLockMode.None;
-				Cursor.visible = true;
-			}
-			else
-			{
-				Cursor.lockState = CursorLockMode.Locked;
-				Cursor.visible = false;
-			}
-		}
-		if (Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1 && !_configMenuOpen)
+		_configMenu.HandleInput();
+		if (Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1 && !_configMenu.IsOpen)
 		{
 			// Cyberpsychosis is mandatory for its full duration; it cannot be toggled off.
 			if (!IsActive || !_cyberpsychosisActive)
@@ -1087,8 +1268,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 		if (IsActive)
 		{
-			PlayerDeltaFactor = EffectivePlayerSpeedRatio();
-			PlayerFixedDeltaFactor = PlayerDeltaFactor;
+			// Player always runs at real-time speed (1.0).
+			PlayerDeltaFactor = 1f;
+			PlayerFixedDeltaFactor = 1f;
 			if (Time.timeScale > TimeEpsilon)
 			{
 				_playerTime += Time.unscaledDeltaTime * PlayerDeltaFactor;
@@ -1157,7 +1339,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 		}
 		UpdateGhosts();
-		UpdateCyberHallucinations();
 	}
 
 	private bool PsychoActive => IsActive && _cyberpsychosisActive;
@@ -1166,7 +1347,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private float BreathRatio()
 	{
 		float total = PsychoActive
-			? (_cyberpsychosisClip != null ? _cyberpsychosisClip.length : Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 600f))
+			? (_cyberpsychosisClip != null ? _cyberpsychosisClip.length : Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 300f))
 			: Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
 		return Mathf.Clamp01(_energyRemaining / total);
 	}
@@ -1179,7 +1360,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 		float total = _cyberpsychosisClip != null
 			? _cyberpsychosisClip.length
-			: Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 600f);
+			: Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 300f);
 		return Mathf.Clamp01(1f - _energyRemaining / total);
 	}
 
@@ -1281,47 +1462,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 		DrawActivationPulse();
 		EnsureHudStyles();
 		DrawActivationBanner();
-		if (_configMenuOpen)
-		{
-			DrawConfigMenu();
-		}
+		_configMenu?.Draw();
 	}
 
-	private void DrawConfigMenu()
-	{
-		const float w = 420f;
-		const float h = 560f;
-		Rect rect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
-		GUI.Box(rect, "Sandevistan - Configuration");
-		GUILayout.BeginArea(new Rect(rect.x + 12f, rect.y + 32f, w - 24f, h - 44f));
-		_configScroll = GUILayout.BeginScrollView(_configScroll);
-		GUILayout.Label("Controls", GUI.skin.label);
-		GUILayout.Label("Toggle key: " + _toggleKey.Value.ToString() + " (edit in BepInEx config)");
-		GUILayout.Space(8f);
-		GUILayout.Label("Time", GUI.skin.label);
-		_targetTimeScale.Value = GUILayout.HorizontalSlider(_targetTimeScale.Value, 0.01f, 0.9f);
-		GUILayout.Label("World time ratio: " + _targetTimeScale.Value.ToString("0.00"));
-		_playerSpeedFactor.Value = GUILayout.HorizontalSlider(_playerSpeedFactor.Value, 0.4f, 1f);
-		GUILayout.Label("Player speed ratio: " + _playerSpeedFactor.Value.ToString("0.00"));
-		GUILayout.Space(8f);
-		GUILayout.Label("Visuals", GUI.skin.label);
-		_visualsEnabled.Value = GUILayout.Toggle(_visualsEnabled.Value, "Visuals enabled");
-		_afterimagesEnabled.Value = GUILayout.Toggle(_afterimagesEnabled.Value, "Afterimages");
-		_worldEffectsEnabled.Value = GUILayout.Toggle(_worldEffectsEnabled.Value, "World effects");
-		_temporalFilterEnabled.Value = GUILayout.Toggle(_temporalFilterEnabled.Value, "Temporal filter");
-		GUILayout.Space(8f);
-		GUILayout.Label("Cyberpsychosis", GUI.skin.label);
-		_cyberpsychosisEnabled.Value = GUILayout.Toggle(_cyberpsychosisEnabled.Value, "Enabled");
-		_cyberpsychosisKillOnEmpty.Value = GUILayout.Toggle(_cyberpsychosisKillOnEmpty.Value, "Kill on empty");
-		_cyberpsychosisLockoutSeconds.Value = GUILayout.HorizontalSlider(_cyberpsychosisLockoutSeconds.Value, 1f, 600f);
-		GUILayout.Label("Lockout seconds: " + _cyberpsychosisLockoutSeconds.Value.ToString("0"));
-		GUILayout.Space(8f);
-		GUILayout.Label("Press Y to close", GUI.skin.label);
-		GUILayout.EndScrollView();
-		GUILayout.EndArea();
-	}
-
-	private Vector2 _configScroll = Vector2.zero;
 
 	private void UpdateTemporalCameraFilter()
 	{
@@ -1591,6 +1734,11 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void LateUpdate()
 	{
+		_configMenu?.Enforce();
+		_hallucinations.Tick(PsychoActive && _visualsEnabled.Value,
+			_player != null ? _player.transform.position : Vector3.zero,
+			PsychoActive ? ResolvePlayerCamera() : null,
+			_hallucinationBonus.Value, _maxHallucinations.Value);
 		UpdateCyberFx();
 		UpdateTemporalCameraFilter();
 		UpdateGlitchEffect();
@@ -1722,17 +1870,20 @@ public class SandevistanPlugin : BaseUnityPlugin
 			{
 				_energyRemaining = _cyberpsychosisClip != null
 					? _cyberpsychosisClip.length
-					: Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 600f);
+					: Mathf.Clamp(_cyberpsychosisDuration.Value, 1f, 300f);
 				_cyberpsychosisAudioPaused = false;
 				_cyberpsychosisAudioStarted = false;
 				Logger.LogWarning("CYBERPSYCHOSIS: player speed x" + EffectivePlayerSpeedRatio().ToString("0.00") +
 					", mandatory " + _energyRemaining.ToString("0.000") + "s. Death when it ends. Clip=" +
 					(_cyberpsychosisClip != null ? _cyberpsychosisClip.length.ToString("0.000") : "fallback"));
 			}
-			PlayerDeltaFactor = EffectivePlayerSpeedRatio();
-			PlayerFixedDeltaFactor = PlayerDeltaFactor;
+			// Player always runs at real-time speed (1.0), independently of the slowed world clock.
+			PlayerDeltaFactor = 1f;
+			PlayerFixedDeltaFactor = 1f;
 			IsActive = true;
 			float worldRatio = Mathf.Clamp(_targetTimeScale.Value, _playerPatched ? 0.01f : 0.55f, 0.9f);
+			// World runs at the configured ratio (slow motion). The player stays at real-time
+			// speed because SandevistanPlayerVelocityScaler compensates the slowed physics clock.
 			Time.timeScale = _origTimeScale * worldRatio;
 			Time.fixedDeltaTime = _origFixedDelta * worldRatio;
 			if (_enemySandevistanEnabled.Value)
@@ -1884,10 +2035,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 	{
 		SetActive(on: false, playSound: false);
 		// Set after SetActive: turning off clears any previous lockout.
-		_lockoutUntil = Time.unscaledTime + Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 600f);
+		_lockoutUntil = Time.unscaledTime + Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 120f);
 		_glitchDeathFlashUntil = Time.unscaledTime + 0.3f;
 		Logger.LogWarning("Cyberpsychosis ended without death: Sandevistan locked out for " +
-			Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 600f).ToString("0.00") + "s.");
+			Mathf.Clamp(_cyberpsychosisLockoutSeconds.Value, 1f, 120f).ToString("0.00") + "s.");
 	}
 
 	private void TriggerCyberpsychosisDeath()
@@ -2001,7 +2152,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 
 			FieldInfo enabledField = AccessTools.Field(bhopType, "ModEnabled");
-			if (enabledField?.GetValue(null) is not ConfigEntry<bool> enabledEntry || !enabledEntry.Value)
+			if (enabledField?.GetValue(null) is not SandevistanConfig.ConfigEntry<bool> enabledEntry || !enabledEntry.Value)
 			{
 				return;
 			}
@@ -2045,7 +2196,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			return;
 		}
 
-		ConfigEntry<bool> enabledEntry = _sourceBhopEnabledEntry;
+		SandevistanConfig.ConfigEntry<bool> enabledEntry = _sourceBhopEnabledEntry;
 		bool originalEnabled = _sourceBhopOriginalEnabled;
 		_sourceBhopEnabledEntry = null;
 		_sourceBhopOriginalEnabled = false;
@@ -2563,7 +2714,6 @@ public class SandevistanPlugin : BaseUnityPlugin
 			if (assembly.GetName().Name == "Assembly-CSharp")
 			{
 				gameAssembly = assembly;
-				_gameAssembly = assembly;
 				break;
 			}
 		}
@@ -3508,13 +3658,13 @@ public class SandevistanPlugin : BaseUnityPlugin
 			return;
 		}
 
-		int quality = Mathf.Clamp(_visualQuality.Value, 1, 3);
-		float qualityIntervalScale = quality == 1 ? 1.35f : quality == 3 ? 0.78f : 1f;
+		int quality = Mathf.Clamp(_visualQuality.Value, 1, 4);
+		float qualityIntervalScale = quality == 1 ? 1.35f : quality == 4 ? 0.55f : quality == 3 ? 0.78f : 1f;
 		float interval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f) *
 			qualityIntervalScale * Mathf.Lerp(1f, 0.65f, speedFactor);
 		_nextGhostTime = now + interval;
 
-		int maxGhosts = Mathf.Clamp(_maxGhosts.Value, 1, 96);
+		int maxGhosts = Mathf.Clamp(_maxGhosts.Value, 1, 150);
 		maxGhosts = Mathf.RoundToInt(maxGhosts * (quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f));
 		maxGhosts = Mathf.Clamp(maxGhosts, 1, 96);
 		// Full: recycle the oldest so the trail never gaps right behind the player.
@@ -3672,9 +3822,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 			Mathf.Clamp(_ghostOffsetY.Value, -5f, 5f),
 			Mathf.Clamp(_ghostOffsetZ.Value, -5f, 5f));
 		Quaternion manualRotation = Quaternion.Euler(
-			Mathf.Clamp(_ghostPitch.Value, -180f, 180f),
-			Mathf.Clamp(_ghostYaw.Value, -180f, 180f),
-			Mathf.Clamp(_ghostRoll.Value, -180f, 180f));
+			Mathf.Clamp(_ghostPitch.Value, -45f, 45f),
+			Mathf.Clamp(_ghostYaw.Value, -45f, 45f),
+			Mathf.Clamp(_ghostRoll.Value, -45f, 45f));
 		Vector3 modelOrigin = _playerModelRoot != null ? _playerModelRoot.position : position;
 		Vector3 basePosition = modelOrigin + rotation * manualOffset;
 		Quaternion baseRotation = rotation * manualRotation;
@@ -3770,6 +3920,15 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 			color.a = Mathf.Clamp01(_ghostOpacity.Value) *
 				Mathf.Lerp(0.55f, 1f, snapshot.MotionIntensity) * fade;
+			// Distance fade: echoes farther than AfterimageFadeDistance disappear.
+			// 0 disables distance fading (time-based fade only).
+			float fadeDistance = Mathf.Clamp(_ghostFadeDistance.Value, 0f, 100f);
+			if (fadeDistance > 0f && camera != null)
+			{
+				float dist = Vector3.Distance(camera.transform.position, snapshot.Root.transform.position);
+				float distFade = Mathf.Clamp01(1f - dist / fadeDistance);
+				color.a *= distFade;
+			}
 			foreach (GhostPart part in snapshot.Parts)
 			{
 				if (part.SnapshotRenderer == null || part.PropertyBlock == null)
@@ -3800,7 +3959,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private static Color GetGhostColor(float age)
 	{
-		float segment = Mathf.Clamp01(age) * 3f;
+		float segment = Mathf.Clamp01(age) * 5f;
 		if (segment < 1f)
 		{
 			return Color.Lerp(Palette[0], Palette[1], segment);
@@ -3809,401 +3968,15 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			return Color.Lerp(Palette[1], Palette[2], segment - 1f);
 		}
-		return Color.Lerp(Palette[2], Palette[3], segment - 2f);
-	}
-
-	private void UpdateCyberHallucinations()
-	{
-		// Hallucinaciones de la entidad V2 (el jugador es V1): copias estáticas del
-		// modelo V2 con material negro-nublado al estilo King/Avida de Edgerunners.
-		// A veces un enemigo aleatorio recibe la skin V2 sin tocar su IA ni lógica.
-		if (!_cyberpsychosisActive)
+		if (segment < 3f)
 		{
-			DestroyRemainingHallucinations();
-			RestoreSkinnedEnemies();
-			return;
+			return Color.Lerp(Palette[2], Palette[3], segment - 2f);
 		}
-
-		EnsureV2Template();
-
-		// Contar enemigos aparecidos: cada 15, forzar al menos uno con skin V2.
-		int currentEnemyCount = CountCurrentEnemies();
-		if (currentEnemyCount > _lastEnemyCount)
+		if (segment < 4f)
 		{
-			_enemiesSinceV2Skin += currentEnemyCount - _lastEnemyCount;
+			return Color.Lerp(Palette[3], Palette[4], segment - 3f);
 		}
-		_lastEnemyCount = currentEnemyCount;
-
-		if (_enemiesSinceV2Skin >= 15)
-		{
-			_enemiesSinceV2Skin = 0;
-			ForceEnemyV2Skin();
-		}
-
-		// Desvanecer y destruir alucinaciones envejecidas.
-		for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
-		{
-			GameObject ghost = _cyberHallucinations[i];
-			if (ghost == null)
-			{
-				_cyberHallucinations.RemoveAt(i);
-				_cyberHallucinationBorn.Remove(ghost);
-				continue;
-			}
-			// Acumulables: no se destruyen por edad; se apilan mientras dura la
-			// cyberpsychosis y se limpian solo al finalizarla.
-			float born = _cyberHallucinationBorn.TryGetValue(ghost, out float b) ? b : Time.unscaledTime;
-			float age = Time.unscaledTime - born;
-			// Fade-in inicial, luego opacidad estable para que se acumulen.
-			float alpha = age < 0.35f
-				? Mathf.Lerp(0f, 0.6f, age / 0.35f)
-				: 0.6f;
-			Material mat = GetCyberHallucinationMaterial();
-			foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>(true))
-			{
-				if (r == null || mat == null) continue;
-				Material[] mats = r.sharedMaterials;
-				for (int m = 0; m < mats.Length; m++)
-				{
-					mats[m] = mat;
-				}
-				r.sharedMaterials = mats;
-				Color c = mat.GetColor("_Color");
-				c.a = alpha;
-				mat.SetColor("_Color", c);
-			}
-		}
-
-		// Mantener skins temporales de enemigos.
-		UpdateSkinnedEnemies();
-
-		if (Time.unscaledTime < _nextCyberHallucinationTime)
-		{
-			return;
-		}
-		_nextCyberHallucinationTime = Time.unscaledTime + UnityEngine.Random.Range(0.95f, 1.75f);
-
-		if (_v2ModelTemplate == null)
-		{
-			return;
-		}
-		try
-		{
-			GameObject ghost = UnityEngine.Object.Instantiate(_v2ModelTemplate.gameObject);
-			ghost.name = "SandevistanV2Hallucination";
-			foreach (MonoBehaviour mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
-			{
-				if (mb != null) mb.enabled = false;
-			}
-			foreach (Collider col in ghost.GetComponentsInChildren<Collider>(true))
-			{
-				if (col != null) col.enabled = false;
-			}
-			Material mat = GetCyberHallucinationMaterial();
-			foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>(true))
-			{
-				if (r == null) continue;
-				Material[] mats = new Material[r.sharedMaterials.Length];
-				for (int i = 0; i < mats.Length; i++)
-				{
-					mats[i] = mat;
-				}
-				r.sharedMaterials = mats;
-				r.shadowCastingMode = ShadowCastingMode.Off;
-				r.receiveShadows = false;
-			}
-			Vector3 offset = new Vector3(
-				UnityEngine.Random.Range(-4f, 4f),
-				0f,
-				UnityEngine.Random.Range(-4f, 4f));
-			ghost.transform.position = _player != null ? _player.transform.position + offset : Vector3.zero;
-			ghost.transform.rotation = Quaternion.identity;
-			ghost.transform.localScale = _v2ModelTemplate.localScale * UnityEngine.Random.Range(0.95f, 1.05f);
-			// Estática: no se mueve ni rota; solo parpadea y se desvanece.
-			_cyberHallucinations.Add(ghost);
-			_cyberHallucinationBorn[ghost] = Time.unscaledTime;
-		}
-		catch
-		{
-			// Best effort: nunca romper el bucle de update.
-		}
-
-		QuizásSkinEnemigoAleatorio();
-	}
-
-	private void DestroyRemainingHallucinations()
-	{
-		for (int i = _cyberHallucinations.Count - 1; i >= 0; i--)
-		{
-			GameObject ghost = _cyberHallucinations[i];
-			if (ghost != null)
-			{
-				UnityEngine.Object.Destroy(ghost);
-			}
-			_cyberHallucinations.RemoveAt(i);
-			_cyberHallucinationBorn.Remove(ghost);
-		}
-	}
-
-	private void EnsureV2Template()
-	{
-		if (_v2ModelTemplate != null)
-		{
-			return;
-		}
-		// Intentar V2 primero.
-		if (_gameAssembly != null)
-		{
-			if (_v2Type == null)
-			{
-				_v2Type = _gameAssembly.GetType("ULTRAKILL.V2")
-					?? FindTypeBySimpleName(_gameAssembly, "V2");
-			}
-			if (_v2Type != null)
-			{
-				try
-				{
-					UnityEngine.Object v2 = UnityEngine.Object.FindObjectOfType(_v2Type);
-					if (v2 != null && v2 is UnityEngine.Component comp && comp.transform != null)
-					{
-						_v2ModelTemplate = comp.transform.root;
-					}
-				}
-				catch
-				{
-					// Best effort.
-				}
-			}
-		}
-		// Fallback: si no hay V2 en escena, usar el modelo del jugador (V1)
-		// para que el sistema de alucinaciones funcione siempre.
-		if (_v2ModelTemplate == null && _playerModelRoot != null)
-		{
-			_v2ModelTemplate = _playerModelRoot;
-		}
-	}
-
-	private int CountCurrentEnemies()
-	{
-		if (_gameAssembly == null)
-		{
-			return 0;
-		}
-		try
-		{
-			Type enemyTrackerType = _gameAssembly.GetType("ULTRAKILL.EnemyTracker")
-				?? FindTypeBySimpleName(_gameAssembly, "EnemyTracker");
-			if (enemyTrackerType == null) return 0;
-			var instanceProp = enemyTrackerType.GetProperty("Instance",
-				BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy);
-			if (instanceProp == null) return 0;
-			object tracker = instanceProp.GetValue(null);
-			if (tracker == null) return 0;
-			var getEnemies = enemyTrackerType.GetMethod("GetCurrentEnemies",
-				BindingFlags.Public | BindingFlags.Instance);
-			if (getEnemies == null) return 0;
-			var enemies = getEnemies.Invoke(tracker, null) as System.Collections.IList;
-			return enemies != null ? enemies.Count : 0;
-		}
-		catch
-		{
-			return 0;
-		}
-	}
-
-	private void ForceEnemyV2Skin()
-	{
-		if (_gameAssembly == null || _cyberHallucinationMaterial == null)
-		{
-			return;
-		}
-		try
-		{
-			Type enemyTrackerType = _gameAssembly.GetType("ULTRAKILL.EnemyTracker")
-				?? FindTypeBySimpleName(_gameAssembly, "EnemyTracker");
-			if (enemyTrackerType == null) return;
-			var instanceProp = enemyTrackerType.GetProperty("Instance",
-				BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy);
-			if (instanceProp == null) return;
-			object tracker = instanceProp.GetValue(null);
-			if (tracker == null) return;
-			var getEnemies = enemyTrackerType.GetMethod("GetCurrentEnemies",
-				BindingFlags.Public | BindingFlags.Instance);
-			if (getEnemies == null) return;
-			var enemies = getEnemies.Invoke(tracker, null) as System.Collections.IList;
-			if (enemies == null || enemies.Count == 0) return;
-			int attempts = 0;
-			UnityEngine.Component chosen = null;
-			while (attempts < 8)
-			{
-				int idx = UnityEngine.Random.Range(0, enemies.Count);
-				chosen = enemies[idx] as UnityEngine.Component;
-				attempts++;
-				if (chosen == null || chosen.transform == null) continue;
-				if (!IsEnemySkinned(chosen)) break;
-				chosen = null;
-			}
-			if (chosen == null) return;
-			Renderer[] renderers = chosen.GetComponentsInChildren<Renderer>(true);
-			Material[][] originals = new Material[renderers.Length][];
-			for (int i = 0; i < renderers.Length; i++)
-			{
-				originals[i] = renderers[i] != null
-					? (Material[])renderers[i].sharedMaterials.Clone()
-					: null;
-			}
-			ApplyMaterialToRenderers(renderers);
-			_skinnedEnemies.Add((chosen, originals, Time.unscaledTime));
-		}
-		catch
-		{
-			// Best effort.
-		}
-	}
-
-	private void QuizásSkinEnemigoAleatorio()
-	{
-		if (Time.unscaledTime < _nextEnemySkinTime)
-		{
-			return;
-		}
-		_nextEnemySkinTime = Time.unscaledTime + UnityEngine.Random.Range(3f, 6f);
-		if (_gameAssembly == null || _cyberHallucinationMaterial == null)
-		{
-			return;
-		}
-		try
-		{
-			Type enemyTrackerType = _gameAssembly.GetType("ULTRAKILL.EnemyTracker")
-				?? FindTypeBySimpleName(_gameAssembly, "EnemyTracker");
-			if (enemyTrackerType == null) return;
-			var instanceProp = enemyTrackerType.GetProperty("Instance",
-				BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy);
-			if (instanceProp == null) return;
-			object tracker = instanceProp.GetValue(null);
-			if (tracker == null) return;
-			var getEnemies = enemyTrackerType.GetMethod("GetCurrentEnemies",
-				BindingFlags.Public | BindingFlags.Instance);
-			if (getEnemies == null) return;
-			var enemies = getEnemies.Invoke(tracker, null) as System.Collections.IList;
-			if (enemies == null || enemies.Count == 0) return;
-			int attempts = 0;
-			UnityEngine.Component chosen = null;
-			while (attempts < 8)
-			{
-				int idx = UnityEngine.Random.Range(0, enemies.Count);
-				chosen = enemies[idx] as UnityEngine.Component;
-				attempts++;
-				if (chosen == null || chosen.transform == null) continue;
-				if (!IsEnemySkinned(chosen)) break;
-				chosen = null;
-			}
-			if (chosen == null) return;
-			Renderer[] renderers = chosen.GetComponentsInChildren<Renderer>(true);
-			Material[][] originals = new Material[renderers.Length][];
-			for (int i = 0; i < renderers.Length; i++)
-			{
-				originals[i] = renderers[i] != null
-					? (Material[])renderers[i].sharedMaterials.Clone()
-					: null;
-			}
-			ApplyMaterialToRenderers(renderers);
-			_skinnedEnemies.Add((chosen, originals, Time.unscaledTime));
-		}
-		catch
-		{
-			// Best effort.
-		}
-	}
-
-	private bool IsEnemySkinned(UnityEngine.Component comp)
-	{
-		if (comp == null || comp.transform == null) return false;
-		for (int i = 0; i < _skinnedEnemies.Count; i++)
-		{
-			object enemy = _skinnedEnemies[i].Enemy;
-			UnityEngine.Component ec = enemy as UnityEngine.Component;
-			if (ec != null && ec.transform == comp.transform)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private void ApplyMaterialToRenderers(Renderer[] renderers)
-	{
-		if (renderers == null || _cyberHallucinationMaterial == null) return;
-		Material mat = _cyberHallucinationMaterial;
-		foreach (Renderer r in renderers)
-		{
-			if (r == null) continue;
-			Material[] mats = r.sharedMaterials;
-			for (int i = 0; i < mats.Length; i++)
-			{
-				mats[i] = mat;
-			}
-			r.sharedMaterials = mats;
-			r.shadowCastingMode = ShadowCastingMode.Off;
-			r.receiveShadows = false;
-		}
-	}
-
-	private void UpdateSkinnedEnemies()
-	{
-		const float skinDuration = 5f;
-		for (int i = _skinnedEnemies.Count - 1; i >= 0; i--)
-		{
-			if (Time.unscaledTime - _skinnedEnemies[i].Born >= skinDuration)
-			{
-				RestoreEnemySkin(_skinnedEnemies[i]);
-				_skinnedEnemies.RemoveAt(i);
-			}
-		}
-	}
-
-	private void RestoreSkinnedEnemies()
-	{
-		while (_skinnedEnemies.Count > 0)
-		{
-			RestoreEnemySkin(_skinnedEnemies[0]);
-			_skinnedEnemies.RemoveAt(0);
-		}
-	}
-
-	private void RestoreEnemySkin((object Enemy, Material[][] Originals, float Born) entry)
-	{
-		if (entry.Enemy == null || entry.Originals == null) return;
-		UnityEngine.Component comp = entry.Enemy as UnityEngine.Component;
-		if (comp == null) return;
-		Renderer[] renderers = comp.GetComponentsInChildren<Renderer>(true);
-		int n = Mathf.Min(renderers.Length, entry.Originals.Length);
-		for (int i = 0; i < n; i++)
-		{
-			if (renderers[i] == null || entry.Originals[i] == null) continue;
-			renderers[i].sharedMaterials = entry.Originals[i];
-		}
-	}
-
-	private Material GetCyberHallucinationMaterial()
-	{
-		if (_cyberHallucinationMaterial != null)
-		{
-			return _cyberHallucinationMaterial;
-		}
-		Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
-		if (shader == null)
-		{
-			return null;
-		}
-		_cyberHallucinationMaterial = new Material(shader)
-		{
-			name = "SandevistanCyberHallucinationMaterial",
-			hideFlags = HideFlags.HideAndDontSave,
-			renderQueue = 3000
-		};
-		_cyberHallucinationMaterial.SetColor("_Color", new Color(0.02f, 0.02f, 0.05f, 0.6f));
-		return _cyberHallucinationMaterial;
+		return Color.Lerp(Palette[4], Palette[5], segment - 4f);
 	}
 
 	private void CleanupGhosts()

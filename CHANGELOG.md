@@ -10,6 +10,11 @@
 - Enemy trails rebuilt all pooled meshes every second.
 
 ### Added
+- V2 model is loaded from Addressables when no level has it in memory.
+- V2 visions with black glitch clouds, V2 skins on random enemies (one guaranteed per 15), `HallucinationFrequencyBonus` and `MaxHallucinations`.
+- Fixed: could not shoot (visions no longer clone game objects; the menu no longer locks game input).
+- Cyberpunk menu style and an animated live preview per category.
+- Own in-game configuration menu (Y): categories, search, sliders, toggles, key rebinding, colors, reset. LeftShift toggles Sandevistan and old Y bindings are migrated.
 
 - Low-breath red vignette (<20%), activation flicker, corrupted HUD glyphs, cyan-to-red noise.
 - Light trail on boosted enemy projectiles.
