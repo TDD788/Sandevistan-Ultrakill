@@ -425,9 +425,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		// clock, so the white flash and the hit-stop lingered ~100x too long.
 		"TimeController",
 		// HUD meters and other player-facing fades.
-		// StyleHUD is intentionally excluded: its weapon freshness and style
-		// meter must run on the game clock, not the player clock, otherwise
-		// the meter freezes while Sandevistan slows the world clock.
+		// StyleHUD must run on the player clock: it uses world deltaTime internally,
+		// so at timeScale ~0.01 weapon freshness decays ~100x slower and appears frozen.
+		"StyleHUD",
 		"StaminaMeter",
 		"HealthBar",
 		"PowerUpMeter",
