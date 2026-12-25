@@ -726,9 +726,12 @@ internal static class Patches
         {
             return;
         }
-        // Make the native spawn-in glow/effect play at real time (speed 1) while
-        // the world clock is slowed by Sandevistan.
-        if (SandevistanPlugin.IsActive && SandevistanPlugin.EnemySandevistanEnabled)
+        // Make the native spawn-in glow/effect play at real time while the world
+        // clock is slowed by Sandevistan. useUnscaledTime alone is not enough:
+        // it only affects new particles emitted after the flag is set. Setting
+        // simulationSpeed to the inverse world ratio makes already-emitted
+        // particles advance at the correct unscaled rate from this frame forward.
+        if (SandevistanPlugin.IsActive)
         {
             try
             {
@@ -737,10 +740,14 @@ internal static class Patches
                     : null;
                 if (spawnEffect != null)
                 {
+                    float compensatedSpeed = SandevistanPlugin.WorldTimeRatio > 0.0001f
+                        ? 1f / SandevistanPlugin.WorldTimeRatio
+                        : 1f;
                     foreach (ParticleSystem ps in spawnEffect.GetComponentsInChildren<ParticleSystem>(true))
                     {
                         var main = ps.main;
                         main.useUnscaledTime = true;
+                        main.simulationSpeed = compensatedSpeed;
                     }
                 }
             }
@@ -749,7 +756,16 @@ internal static class Patches
                 // Best effort: never block enemy designation.
             }
         }
-        SandevistanEnemyBoost.DesignateEnemyOnSpawn(__instance.GetComponentInParent<Enemy>());
+        Enemy spawnedEnemy = __instance.GetComponentInParent<Enemy>();
+        SandevistanEnemyBoost.DesignateEnemyOnSpawn(spawnedEnemy);
+        // If Sandevistan is already active when this enemy spawns, apply the
+        // boost immediately so it moves at the correct speed from the first frame.
+        // DesignateEnemyOnSpawn assigns IsSandevistan; ApplyDesignatedBoost reads
+        // it and adds SandevistanEnemyBoost only when the roll passed.
+        if (SandevistanPlugin.IsActive && SandevistanPlugin.EnemySandevistanEnabled)
+        {
+            SandevistanEnemyBoost.ApplyDesignatedBoost(spawnedEnemy);
+        }
     }
 
     // A ridden rocket has to travel on the player's clock; any other grenade or
@@ -862,6 +878,7 @@ internal static class Patches
         internal SandevistanEnemyBoost Boost;
         internal float Factor;
         internal float Rate;
+        internal SandevistanEnemyDesignation Designation;
     }
 
     public static void EnterEnemyScope(object __instance, out EnemyScopeState __state)
@@ -870,12 +887,14 @@ internal static class Patches
         {
             Boost = SandevistanEnemyBoost.CurrentBoost,
             Factor = SandevistanEnemyBoost.CurrentFactor,
-            Rate = SandevistanEnemyBoost.CurrentRate
+            Rate = SandevistanEnemyBoost.CurrentRate,
+            Designation = CurrentDesignation
         };
         SandevistanEnemyBoost boost = SandevistanEnemyBoost.BoostForExecutionInstance(__instance);
         SandevistanEnemyBoost.CurrentBoost = boost;
         SandevistanEnemyBoost.CurrentFactor = boost != null ? boost.Factor : 0f;
         SandevistanEnemyBoost.CurrentRate = boost != null ? boost.Rate : 0f;
+        CurrentDesignation = SandevistanEnemyDesignation.For(__instance);
     }
 
     public static Exception ExitEnemyScope(EnemyScopeState __state, Exception __exception)
@@ -883,6 +902,7 @@ internal static class Patches
         SandevistanEnemyBoost.CurrentBoost = __state.Boost;
         SandevistanEnemyBoost.CurrentFactor = __state.Factor;
         SandevistanEnemyBoost.CurrentRate = __state.Rate;
+        CurrentDesignation = __state.Designation;
         return __exception;
     }
 
@@ -896,11 +916,11 @@ internal static class Patches
 
     public static float EnemyAbsoluteTime => SandevistanEnemyBoost.CurrentBoost != null
         ? SandevistanEnemyBoost.CurrentBoost.Now
-        : Time.time;
+        : Time.time + (CurrentDesignation != null ? CurrentDesignation.ClockOffset : 0f);
 
     public static float EnemyAbsoluteFixedTime => SandevistanEnemyBoost.CurrentBoost != null
         ? SandevistanEnemyBoost.CurrentBoost.Now
-        : Time.fixedTime;
+        : Time.fixedTime + (CurrentDesignation != null ? CurrentDesignation.ClockOffset : 0f);
 
     public static float EnemyTimeSinceElapsed(TimeSince timeSince)
     {
@@ -924,6 +944,16 @@ internal static class Patches
         internal string MethodName;
         internal float Time;
         internal SandevistanEnemyBoost Boost;
+        internal SandevistanEnemyDesignation Owner;
+    }
+
+    // Set while a Sandevistan enemy's code runs, boosted or not.
+    internal static SandevistanEnemyDesignation CurrentDesignation;
+
+    public static bool IsEnemyInvoking(MonoBehaviour behaviour, string methodName)
+    {
+        return behaviour.IsInvoking(methodName) || PendingEnemyInvokes.Exists(
+            p => p.Behaviour == behaviour && p.MethodName == methodName);
     }
 
     private static readonly List<PendingEnemyInvoke> PendingEnemyInvokes =
@@ -936,7 +966,8 @@ internal static class Patches
             return;
         }
         SandevistanEnemyBoost boost = SandevistanEnemyBoost.CurrentBoost;
-        if (boost == null || !SandevistanPlugin.IsActive)
+        bool designated = CurrentDesignation != null;
+        if (!designated && (boost == null || !SandevistanPlugin.IsActive))
         {
             behaviour.Invoke(methodName, time);
             return;
@@ -949,7 +980,8 @@ internal static class Patches
                 : behaviour,
             MethodName = methodName,
             Time = time,
-            Boost = boost
+            Boost = boost,
+            Owner = CurrentDesignation
         };
         // Register before Unity starts the iterator so even a zero-delay callback
         // cannot complete first and leave a stale entry behind.
@@ -967,7 +999,12 @@ internal static class Patches
 
     private static IEnumerator InvokeEnemyRoutine(PendingEnemyInvoke pending)
     {
-        yield return new EnemyWaitForSeconds(pending.Time, pending.Boost);
+        EnemyWaitForSeconds wait;
+        SandevistanEnemyDesignation previous = CurrentDesignation;
+        CurrentDesignation = pending.Owner;
+        wait = new EnemyWaitForSeconds(pending.Time, pending.Boost);
+        CurrentDesignation = previous;
+        yield return wait;
         PendingEnemyInvokes.Remove(pending);
         if (pending.Behaviour == null)
         {
@@ -1104,6 +1141,8 @@ internal static class Patches
             typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes);
         MethodInfo enemyCancelInvoke = AccessTools.Method(typeof(Patches), nameof(Patches.CancelEnemyInvoke));
         MethodInfo enemyCancelAllInvokes = AccessTools.Method(typeof(Patches), nameof(Patches.CancelAllEnemyInvokes));
+        MethodInfo isInvoking = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.IsInvoking), new[] { typeof(string) });
+        MethodInfo enemyIsInvoking = AccessTools.Method(typeof(Patches), nameof(Patches.IsEnemyInvoking));
         MethodInfo timeSinceElapsed = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(TimeSince) });
         MethodInfo timeSinceFromSeconds = AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(float) });
         MethodInfo enemyTimeSinceElapsed = AccessTools.Method(typeof(Patches), nameof(Patches.EnemyTimeSinceElapsed));
@@ -1139,6 +1178,11 @@ internal static class Patches
                 {
                     instruction.opcode = OpCodes.Call;
                     instruction.operand = enemyInvoke;
+                }
+                else if (Equals(instruction.operand, isInvoking))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = enemyIsInvoking;
                 }
                 else if (Equals(instruction.operand, cancelInvoke))
                 {
