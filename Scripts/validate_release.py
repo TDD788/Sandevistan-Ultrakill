@@ -106,6 +106,7 @@ def parse_config_template(path):
     section = None
     setting_type = None
     acceptable_range = None
+    comment_default = None
 
     for raw_line in read_text(path).splitlines():
         line = raw_line.strip()
@@ -115,9 +116,13 @@ def parse_config_template(path):
             section = line[1:-1]
             setting_type = None
             acceptable_range = None
+            comment_default = None
             continue
         if line.startswith("# Setting type:"):
             setting_type = line.split(":", 1)[1].strip()
+            continue
+        if line.startswith("# Default value:"):
+            comment_default = line.split(":", 1)[1].strip()
             continue
         if line.startswith("# Acceptable value range: From "):
             match = re.search(r"From\s+([-\d.]+)\s+to\s+([-\d.]+)", line)
@@ -131,9 +136,11 @@ def parse_config_template(path):
             "value": value,
             "type": setting_type,
             "range": acceptable_range,
+            "comment_default": comment_default,
         }
         setting_type = None
         acceptable_range = None
+        comment_default = None
 
     return entries
 
@@ -515,6 +522,25 @@ def validate_source(root):
             template_entry["range"] == binding["range"],
             f"Config template acceptable range mismatch for {definition[0]}.{definition[1]}.",
         )
+        comment_default = template_entry.get("comment_default")
+        if comment_default is not None:
+            try:
+                if binding["type"] in ("float", "int"):
+                    comment_matches = float(comment_default) == float(template_default)
+                elif binding["type"] == "bool":
+                    comment_matches = (
+                        comment_default.lower() == template_default.lower()
+                    )
+                else:
+                    comment_matches = comment_default == template_default
+            except ValueError:
+                comment_matches = False
+            require(
+                comment_matches,
+                f"Config template '# Default value:' comment mismatch for "
+                f"{definition[0]}.{definition[1]}: comment says {comment_default}, "
+                f"value is {template_default}.",
+            )
 
     tracked_pairs = re.findall(r'TrackConfigEntry\("([^"]+)"\s*,\s*(\w+)', plugin)
     tracked_keys = [key for key, _ in tracked_pairs]
