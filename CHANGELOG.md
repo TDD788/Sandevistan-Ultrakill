@@ -18,10 +18,14 @@
 - Additive scene loads re-patch player classes; scene changes clear input-lock state, ground state and velocity scaler.
 - Null guards for config menu/toggle key, slide-audio install, temporal-filter overlay collider and ribbon shader fallback; `SandevistanFx.Punch` guards division by zero.
 - Cyberpsychosis log reports the actual configured chance; trail color 4 description corrected.
+- Boosted enemies carrying an active CustomGravity component now receive the same gravity compensation as native-gravity bodies; their leap and dash-forward attacks complete instead of floating on the slowed world clock.
 
 ### Changed
 - Cached reflection lookups (external time getters, timestopper fields, enemy clock members, component fields, OptionsManager, shader property IDs) and a shared ribbon material reduce per-frame reflection and allocation overhead.
 - Quality 4 raises the afterimage budget; `AfterimageTrailMultiplier` now scales trail lifetime.
+- Cyberpsychosis activation rolls from OS entropy (same source as enemy spawn designation) instead of Unity's seeded PRNG.
+- `cyberpsichosis.wav` compressed to 22.05 kHz mono PCM16 (43.2 MB -> 10.8 MB); the Thunderstore ZIP drops from ~43 MB to ~11 MB.
+- Release validation now fails when a config template `# Default value:` comment disagrees with the actual value, and warns when a coin interaction method is missing.
 - Version bumped to 3.3.0 across manifest, plugin, validator, and Thunderstore config.
 
 ## 3.2.2 -- 2026-12-24
