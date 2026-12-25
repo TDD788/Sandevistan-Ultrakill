@@ -6,7 +6,7 @@ Resumen rápido para agentes que trabajan en este repositorio.
 
 - Ruta real: `/home/thedarkdeath788/SANDEVISTAN-Ultrakill/Sandevistan-Ultrakill/`
 - No tocar `Sandevistan/` (lateral) ni otros directorios fuera de este.
-- GUID: `com.sadevgod.sandevistan` | Versión actual: 3.2.2 (manifest.json / thunderstore.toml / SandevistanPlugin.cs / Scripts/validate_release.py)
+- GUID: `com.sadevgod.sandevistan` | Versión actual: 3.3.0 (manifest.json / thunderstore.toml / SandevistanPlugin.cs / Scripts/validate_release.py)
 
 ## Stack
 
@@ -42,15 +42,25 @@ Archivos principales:
 
 - `SandevistanPlugin.cs` — plugin principal; config, estado, cyberpsychosis, lockout, OnGUI/HUD, parches Harmony, entrada de teclas.
 - `Patches.cs` — transpilers Harmony (tiempo del jugador, armas, enemigos, proyectiles, cohetes montados, invokes, rigidbody).
-- `CoinInteractionPatch.cs` — transpiler del delay de redirección de moneda (`Coin::DelayedReflectRevolver`: `ldstr "ReflectRevolver"` → `ldc.r4 0.1` → `Invoke`).
+- `CoinInteractionPatch.cs` — transpiler de monedas/armamento: reescribe `Invoke`/`CancelInvoke` de 6 callbacks (`StartCheckingSpeed`, `ReflectRevolver`, `PiercingShotCheck`, `TripleTime`, `TripleTimeEnd`, `DoubleTime`) en `Coin` y `RevolverBeam` al reloj de armamento, e inserta `CoinRedirectDelay` antes del `Invoke` de `ReflectRevolver` (0.5s default, 0=vanilla).
 - `SandevistanEnemyBoost.cs` — boost de enemigos sandevistados (tiempo del jugador, IA, animador, NavMesh, marcador visual/glow persistente, `Reactivate()`).
-- `SandevistanEnemyAfterimage.cs` — afterimages de enemigos (cap, rediscovery, frustum).
+- `SandevistanEnemyAfterimage.cs` — afterimages de enemigos (pool clamp 4–64, rediscovery, frustum).
+- `SandevistanV2Loader.cs` — carga del prefab V2 desde Addressables (catálogo del juego, sin referencia en build).
 - `SandevistanCyberFx.cs`, `SandevistanFx.cs`, `SandevistanRibbon.cs`, `ScreenGlitchFilter.cs`, `GlitchCameraFilter.cs`, `TemporalCameraFilter.cs` — efectos visuales.
+- `SandevistanPlayerVelocityScaler.cs` — compensación de física del jugador bajo timeScale reducido (fuerzas, gravedad, límite de velocidad angular, guarda anti-descontrol).
+- `SandevistanGroundState.cs` — estado de suelo (postfix de `GroundCheck.isGrounded`, timers de salto, heavy fall).
+- `NewMovementPatch.cs` — multiplicadores no destructivos de jump/wall-jump/gravity (prefix+finalizer, default 1 = vanilla).
+- `SpeedometerPatch.cs` — velocidad lógica del jugador visible en el speedometer del juego.
+- `SlideAudioCleanupPatch.cs` — limpieza de audio de slide al terminar (postfix de `StopSlide`).
+- `PlayerWaitForSeconds.cs`, `PlayerWeaponWaitForSeconds.cs`, `EnemyWaitForSeconds.cs` — esperas en el reloj de jugador / armamento / enemigo.
 - `SandevistanConfig.cs` — wrapper BepInEx ConfigFile.
 - `SandevistanConfigMenu.cs` — menú en juego (tecla Y), amarilla = cambiado del default, reset `↻`.
-- `SandevistanGameBridge.cs` — pausa / input del juego.
+- `SandevistanConfigPreview.cs` — preview animado por categoría del menú in-game.
+- `SandevistanSettingsModule.cs` — módulo Thorn (45 controles) con sincronización bidireccional anti-bucle.
+- `SandevistanEnergyHudModule.cs` — widget HUD de energía nativo de Thorn.
+- `SandevistanGameBridge.cs` — pausa / input del juego (reflection cacheada de OptionsManager).
 - `SandevistanHallucinations.cs` — alucinaciones V2 durante cyberpsychosis (acumulables, estáticas, material glitch).
-- `SandevistanEnemyDesignation.cs` — designación persistente de enemigo sandevistan.
+- `SandevistanEnemyDesignation` — designación persistente de enemigo sandevistan (clase dentro de `SandevistanEnemyBoost.cs`; no existe archivo propio).
 - `com.sadevgod.sandevistan.cfg` — template de config.
 
 ## Teclas por defecto

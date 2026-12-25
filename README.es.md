@@ -2,7 +2,7 @@
 
 Mod de BepInEx 5 / Harmony que añade un efecto Sandevistan a ULTRAKILL: el mundo se ralentiza, el jugador conserva un reloj de movimiento independiente, ciertos enemigos reciben su propio Sandevistan y la activación puede disparar un evento raro de cyberpsicosis.
 
-> **Versión de la fuente:** 3.2.2. La validación estática comprueba la correspondencia de las 61 entradas BepInEx, las 45 opciones Thorn y la plantilla `.cfg`. La compilación integrada y las pruebas dentro del juego siguen pendientes en el entorno actual. Este repositorio no redistribuye DLL de ULTRAKILL, BepInEx ni Thorn.
+> **Versión de la fuente:** 3.3.0. La validación estática comprueba la correspondencia de las 61 entradas BepInEx, las 45 opciones Thorn y la plantilla `.cfg`. La compilación integrada y las pruebas dentro del juego siguen pendientes en el entorno actual. Este repositorio no redistribuye DLL de ULTRAKILL, BepInEx ni Thorn.
 
 ## Características
 
@@ -86,7 +86,7 @@ Salida: `source/bin/Release/netstandard2.1/Sandevistan.dll`. `build.ps1` solo co
 GAME_ROOT=/ruta/a/ULTRAKILL ./package.sh
 ```
 
-`package.sh` lee la versión desde `manifest.json` (actualmente 3.2.2), ejecuta `build.sh` con `INSTALL=0`, prepara los archivos requeridos y verifica `out/Sandevistan-3.2.2.zip`. Para empaquetar explícitamente una DLL ya existente, usa `BUILD=0 ./package.sh` (opcionalmente con `ASSEMBLY=/ruta/a/Sandevistan.dll`). No existe un modo `PACKAGE=0`.
+`package.sh` lee la versión desde `manifest.json` (actualmente 3.3.0), ejecuta `build.sh` con `INSTALL=0`, prepara los archivos requeridos y verifica `out/Sandevistan-3.3.0.zip`. Para empaquetar explícitamente una DLL ya existente, usa `BUILD=0 ./package.sh` (opcionalmente con `ASSEMBLY=/ruta/a/Sandevistan.dll`). No existe un modo `PACKAGE=0`.
 
 Estructura del ZIP:
 
@@ -174,7 +174,7 @@ Verificado previamente en builds anteriores:
 - Harness Harmony offline: `PlatformerMovement.Update`, `FixedUpdate`, `Spin` y `Slam` se parchearon correctamente.
 - El escaneo de fuentes no contenía tipos del modelo dorsal retirado ni referencias al loader GLB.
 
-Validación estática de la fuente actual 3.2.2:
+Validación estática de la fuente actual 3.3.0:
 - Tras ejecutar `git lfs pull`, `python3 Scripts/validate_release.py` comprueba 61 bindings BepInEx contra la plantilla, 45 controles Thorn contra sus mapas de sincronización, los rangos del menú y que los cuatro WAV sean audio real, no punteros LFS.
 - `python3 -m py_compile Scripts/validate_release.py` pasa.
 

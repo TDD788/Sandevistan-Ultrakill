@@ -1,6 +1,6 @@
 # Sandevistan for ULTRAKILL
 
-A BepInEx 5 / Harmony mod that adds separate world and player clocks. The world slows down, player movement uses a configurable rate, weapons run at real time, selected enemies receive a Sandevistan boost, and individual activations can trigger cyberpsychosis. Version **3.2.2**.
+A BepInEx 5 / Harmony mod that adds separate world and player clocks. The world slows down, player movement uses a configurable rate, weapons run at real time, selected enemies receive a Sandevistan boost, and individual activations can trigger cyberpsychosis. Version **3.3.0**.
 
 **Audiences:** this repository README covers development, packaging, and technical reference. [README.thunderstore.md](README.thunderstore.md) is the shorter player-facing document. `package.sh` puts `README.thunderstore.md` into the Thunderstore ZIP as `README.md`. [Spanish repository guide](README.es.md).
 
@@ -78,7 +78,7 @@ BepInEx/plugins/Sandevistan/
 └── cyberpsichosis.wav
 ```
 
-Keep `ThornClient.dll` in Thorn Core's own directory. Remove duplicate `Sandevistan.dll` copies. Check `BepInEx/config/com.sadevgod.sandevistan.cfg`, plugin GUID `com.sadevgod.sandevistan`, plugin name `Sandevistan`, version `3.2.2`. The in-game menu edits all **61 BepInEx entries**. Thorn exposes **45 of 61** as native controls; the other 16 remain available in BepInEx configuration and the in-game menu. Thorn and the menu synchronize their changes through the same ConfigEntry values. Thorn module ID: `com.sadevgod.sandevistan.settings`. The generated `.cfg` has all keys, defaults, comments, and acceptable ranges.
+Keep `ThornClient.dll` in Thorn Core's own directory. Remove duplicate `Sandevistan.dll` copies. Check `BepInEx/config/com.sadevgod.sandevistan.cfg`, plugin GUID `com.sadevgod.sandevistan`, plugin name `Sandevistan`, version `3.3.0`. The in-game menu edits all **61 BepInEx entries**. Thorn exposes **45 of 61** as native controls; the other 16 remain available in BepInEx configuration and the in-game menu. Thorn and the menu synchronize their changes through the same ConfigEntry values. Thorn module ID: `com.sadevgod.sandevistan.settings`. The generated `.cfg` has all keys, defaults, comments, and acceptable ranges.
 
 The source build-time template is `source/UltrakillSandevistan/com.sadevgod.sandevistan.cfg`; it is not installed as runtime config. Defaults in the generated template come from `SandevistanPlugin`. Configuration values are clamped. Colors accept `#RRGGBB`; invalid colors use effect defaults. `ToggleKey` defaults to Unity `KeyCode.LeftShift`; `ConfigMenuKey` defaults to `KeyCode.Y`. `Audio` and `Cyberpsychosis` naming in this repository uses `Cyberpsychosis`, while the packaged audio filename retains `cyberpsichosis`.
 
@@ -127,7 +127,7 @@ Output: `source/bin/Release/netstandard2.1/Sandevistan.dll`. `build.ps1` is buil
 GAME_ROOT=/path/to/ULTRAKILL ./package.sh
 ```
 
-`package.sh` validates source metadata, runs fresh `build.sh` with `INSTALL=0`, stages files, runs `Scripts/validate_release.py`, and writes `out/Sandevistan-3.2.2.zip`. It reads version from `manifest.json`. `BUILD=0` packages an existing assembly; `ASSEMBLY=/path/to/Sandevistan.dll` selects it explicitly. Default assembly is `$OUTPUT_ROOT/Release/netstandard2.1/Sandevistan.dll`, `OUTPUT_ROOT=source/bin`. There is no `PACKAGE=0`. With `BUILD=0`, GAME_ROOT is not needed for compilation. Python 3 is required.
+`package.sh` validates source metadata, runs fresh `build.sh` with `INSTALL=0`, stages files, runs `Scripts/validate_release.py`, and writes `out/Sandevistan-3.3.0.zip`. It reads version from `manifest.json`. `BUILD=0` packages an existing assembly; `ASSEMBLY=/path/to/Sandevistan.dll` selects it explicitly. Default assembly is `$OUTPUT_ROOT/Release/netstandard2.1/Sandevistan.dll`, `OUTPUT_ROOT=source/bin`. There is no `PACKAGE=0`. With `BUILD=0`, GAME_ROOT is not needed for compilation. Python 3 is required.
 
 ZIP root:
 
@@ -144,7 +144,7 @@ plugins/Sandevistan/sandevistan_end.wav
 plugins/Sandevistan/cyberpsichosis.wav
 ```
 
-Exactly ten files; no PDB, `.deps.json`, `.cfg`, proprietary assemblies, config templates, or unrelated assets. `manifest.json` dependencies include `BepInEx-BepInExPack-5.4.2100` and `end_4-Thorn_Core-0.5.0`. Source author `TDD788`; Thunderstore namespace `TDD788s`; package name `Sandevistan`; repository `https://github.com/TDD788/Sandevistan-Ultrakill`. **Last publication recorded by this repository:** `TDD788s-Sandevistan` version **2.38.1** at https://thunderstore.io/c/ultrakill/p/TDD788s/Sandevistan/. This does not establish that the current source version 3.2.2 has been published.
+Exactly ten files; no PDB, `.deps.json`, `.cfg`, proprietary assemblies, config templates, or unrelated assets. `manifest.json` dependencies include `BepInEx-BepInExPack-5.4.2100` and `end_4-Thorn_Core-0.5.0`. Source author `TDD788`; Thunderstore namespace `TDD788s`; package name `Sandevistan`; repository `https://github.com/TDD788/Sandevistan-Ultrakill`. **Last publication recorded by this repository:** `TDD788s-Sandevistan` version **2.38.1** at https://thunderstore.io/c/ultrakill/p/TDD788s/Sandevistan/. This does not establish that the current source version 3.3.0 has been published.
 
 ## Verification
 
@@ -158,10 +158,10 @@ git diff --check
 Package checks:
 
 ```bash
-python3 Scripts/validate_release.py --zip out/Sandevistan-3.2.2.zip
+python3 Scripts/validate_release.py --zip out/Sandevistan-3.3.0.zip
 ```
 
-Release validator checks plugin/manifest version `3.2.2`, GUID `com.sadevgod.sandevistan`, source and player README presence, generated config template, `AfterimageScale` defaults/text, all BepInEx bindings against the config template, all Thorn controls against the sync maps, and the in-game slider ranges against AcceptableValueRange, Thorn registration/synchronization, the 16 settings without native Thorn controls, required audio, required package documents, Windows references, external audio (no `EmbeddedResource`), old-config absence, exact ZIP layout, duplicate names, CRC, and forbidden PDB/`.deps.json`/`.cfg` files. `package.sh` itself checks packaging references.
+Release validator checks plugin/manifest version `3.3.0`, GUID `com.sadevgod.sandevistan`, source and player README presence, generated config template, `AfterimageScale` defaults/text, all BepInEx bindings against the config template, all Thorn controls against the sync maps, and the in-game slider ranges against AcceptableValueRange, Thorn registration/synchronization, the 16 settings without native Thorn controls, required audio, required package documents, Windows references, external audio (no `EmbeddedResource`), old-config absence, exact ZIP layout, duplicate names, CRC, and forbidden PDB/`.deps.json`/`.cfg` files. `package.sh` itself checks packaging references.
 
 **Compilation, installation, packaging, static checks, and offline harnesses do not prove in-game runtime behavior.** Runtime verification still required: afterimage pose and weapon/accessory placement; 1×/2×/3× scale; player and enemy trails; coin/beam timing; enemy AI/speed/projectiles; enemy trail placement; slide cleanup; natural cyberpsychosis audio completion/death; Thorn live values/controls; Clash camera/gameplay; bhop/Timestopper/other time-mod conflicts; Clash/network boundaries. Check BepInEx log and build warnings.
 
