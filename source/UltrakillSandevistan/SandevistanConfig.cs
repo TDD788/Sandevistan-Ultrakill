@@ -193,9 +193,9 @@ internal static class SandevistanConfig
         try { _config?.Save(); } catch (Exception ex) { Debug.LogWarning("[Sandevistan] Config save failed: " + ex.Message); }
     }
 
-    public static List<(string Section, string Key, string Value, Type Type)> GetAllEntries()
+    public static List<(string Section, string Key, string Value, Type Type, string DefaultValue)> GetAllEntries()
     {
-        var result = new List<(string, string, string, Type)>();
+        var result = new List<(string, string, string, Type, string)>();
         try
         {
             if (_config == null) return result;
@@ -206,14 +206,49 @@ internal static class SandevistanConfig
                 string value = entry.BoxedValue != null
                     ? Convert.ToString(entry.BoxedValue, CultureInfo.InvariantCulture)
                     : "";
+                string defValue = entry.DefaultValue != null
+                    ? Convert.ToString(entry.DefaultValue, CultureInfo.InvariantCulture)
+                    : "";
                 Type type = entry.SettingType ?? typeof(string);
-                result.Add((def.Section, def.Key, value, type));
+                result.Add((def.Section, def.Key, value, type, defValue));
             }
         }
         catch
         {
         }
         return result;
+    }
+
+    public static void Reset(string section, string key)
+    {
+        try
+        {
+            string sk = SectionKey(section, key);
+            if (_entries.TryGetValue(sk, out object boxed))
+            {
+                var mi = boxed.GetType().GetMethod("ResetToDefault");
+                if (mi != null) mi.Invoke(boxed, null);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    public static void ResetSection(string section)
+    {
+        try
+        {
+            if (_config == null) return;
+            foreach (var kv in _config)
+            {
+                if (kv.Key.Section == section)
+                    Reset(kv.Key.Section, kv.Key.Key);
+            }
+        }
+        catch
+        {
+        }
     }
 
     public sealed class ConfigEntry<T>
@@ -238,6 +273,13 @@ internal static class SandevistanConfig
         {
             get => _inner != null ? _inner.Value : default(T);
             set { if (_inner != null) _inner.Value = value; }
+        }
+
+        public void ResetToDefault()
+        {
+            if (_inner == null) return;
+            try { _inner.BoxedValue = _inner.DefaultValue; }
+            catch { try { _inner.Value = (T)_inner.DefaultValue; } catch { } }
         }
 
         public event Action<object> SettingChanged

@@ -270,10 +270,39 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             DefaultSpeedField.SetValue(_enemy, _baseDefaultSpeed);
         }
         RebaseTimeSinceFields();
-        RestoreVisualMarker();
+        // Nota: no se restaura el marcador visual (ApplyVisualMarker) aquí, de
+        // modo que el glow/brillo del enemigo sandevistado persiste entre
+        // activaciones/desactivaciones del Sandevistan.
         _afterimages?.Clear();
         _projectileTrail?.Clear();
         _captured = false;
+    }
+
+    // Vuelve a capturar el movimiento base y reaplica el factor de tiempo y el
+    // marcador visual cuando el Sandevistan se reactiva tras haber estado
+    // desactivado (sin esto los enemigos sandevistados se quedan quietos).
+    internal void Reactivate()
+    {
+        _captured = true;
+        float factor = Factor;
+        if (_agent != null)
+        {
+            _agent.speed = _baseSpeed * factor;
+            _agent.angularSpeed = _baseAngularSpeed * factor;
+            _agent.acceleration = _baseAcceleration * factor * factor;
+            _lastAppliedAgentSpeed = _agent.speed;
+            _lastAppliedAgentAngularSpeed = _agent.angularSpeed;
+            _lastAppliedAgentAcceleration = _agent.acceleration;
+        }
+        if (_animator != null)
+        {
+            _animator.speed = _baseAnimatorSpeed * factor;
+            _lastAppliedAnimatorSpeed = _animator.speed;
+        }
+        if (!_visualApplied)
+        {
+            ApplyVisualMarker();
+        }
     }
 
     private void ApplyVisualMarker()
@@ -511,9 +540,16 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             return;
         }
+        SandevistanEnemyBoost existing = enemy.GetComponent<SandevistanEnemyBoost>();
+        if (existing != null)
+        {
+            // El enemigo ya fue sandevistado antes: re-capturar su movimiento
+            // para que no se quede quieto al reactivar el Sandevistan.
+            existing.Reactivate();
+            return;
+        }
         SandevistanEnemyDesignation designation = enemy.GetComponent<SandevistanEnemyDesignation>();
-        if (designation == null || !designation.IsSandevistan ||
-            enemy.GetComponent<SandevistanEnemyBoost>() != null)
+        if (designation == null || !designation.IsSandevistan)
         {
             return;
         }

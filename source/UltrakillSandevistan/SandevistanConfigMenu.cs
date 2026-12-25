@@ -210,6 +210,13 @@ internal sealed class SandevistanConfigMenu
         }
         _typing = GUI.GetNameOfFocusedControl().StartsWith("sandevistan.");
 
+        // Eat mouse clicks inside the menu so they don't reach the game.
+        Event current = Event.current;
+        if (IsOpen && current.isMouse && window.Contains(current.mousePosition))
+        {
+            current.Use();
+        }
+
         GUI.matrix = matrix;
         GUI.color = color;
         GUI.depth = depth;
@@ -308,9 +315,9 @@ internal sealed class SandevistanConfigMenu
         _sections.AddRange(found);
     }
 
-    private List<(string section, string key, string value, Type type)> VisibleEntries()
+    private List<(string section, string key, string value, Type type, string def)> VisibleEntries()
     {
-        var result = new List<(string, string, string, Type)>();
+        var result = new List<(string, string, string, Type, string)>();
         foreach (var entry in SandevistanConfig.GetAllEntries())
         {
             bool match = _search.Length == 0
@@ -318,7 +325,7 @@ internal sealed class SandevistanConfigMenu
                 : (entry.Section + " " + entry.Key).IndexOf(_search, StringComparison.OrdinalIgnoreCase) >= 0;
             if (match)
             {
-                result.Add((entry.Section, entry.Key, entry.Value, entry.Type));
+                result.Add((entry.Section, entry.Key, entry.Value, entry.Type, entry.DefaultValue));
             }
         }
         return result;
@@ -327,6 +334,12 @@ internal sealed class SandevistanConfigMenu
     private void DrawRows(Rect area)
     {
         var entries = VisibleEntries();
+        if (_search.Length == 0 && Button(new Rect(area.xMax - 150f, area.y - 30f, 150f, 24f), "Reset section", Panel))
+        {
+            SandevistanConfig.ResetSection(_section);
+            _notice = "Section reset to defaults.";
+        }
+
         Rect content = new Rect(0f, 0f, area.width - 20f, entries.Count * RowHeight);
         _scroll = GUI.BeginScrollView(area, _scroll, content);
         for (int i = 0; i < entries.Count; i++)
@@ -336,7 +349,7 @@ internal sealed class SandevistanConfigMenu
         GUI.EndScrollView();
     }
 
-    private void DrawRow((string section, string key, string value, Type type) entry, Rect row)
+    private void DrawRow((string section, string key, string value, Type type, string def) entry, Rect row)
     {
         string key = entry.key;
         string section = entry.section;
@@ -349,7 +362,9 @@ internal sealed class SandevistanConfigMenu
         {
             name = section + " / " + name;
         }
-        Text(new Rect(row.x + 14f, row.y + 6f, 290f, 20f), name, _label, Color.white);
+        // Amarillo: valor distinto al default (cambiado por el usuario).
+        bool isDefault = string.Equals(currentValue, entry.def, StringComparison.OrdinalIgnoreCase);
+        Text(new Rect(row.x + 14f, row.y + 6f, 290f, 20f), name, _label, isDefault ? Color.white : Yellow);
 
         // Use real type from config entry when available; fall back to parsing.
         Type valueType = entry.type ?? typeof(string);
@@ -464,6 +479,12 @@ internal sealed class SandevistanConfigMenu
             {
                 SandevistanConfig.Set(section, key, edited);
             }
+        }
+
+        if (Button(new Rect(row.xMax - 50f, row.y + 18f, 44f, 24f), "↻", new Color(0.18f, 0.08f, 0.1f, 1f)))
+        {
+            SandevistanConfig.Reset(section, key);
+            _notice = "Reset: " + name;
         }
     }
 

@@ -78,12 +78,12 @@ internal static class SandevistanGameBridge
 			if (locked)
 			{
 				_disabledBehaviours.Clear();
-				TryDisable("NewMovement");
-				TryDisable("CameraController");
+				// Don't disable CameraController/NewMovement here: restoring them can leave camera frozen until pause/unpause.
 				TryDisable("GunControl");
 				TryDisable("FistControl");
 				TryDisable("HookArm");
 				TryDisable("PlatformerMovement");
+				TryDisable("WeaponPos");
 				_playerInputLocked = true;
 			}
 			else

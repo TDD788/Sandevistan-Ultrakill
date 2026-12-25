@@ -520,13 +520,13 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_rechargeSeconds = SandevistanConfig.Bind<float>("Energy", "RechargeSeconds", 8f,
 			new ConfigDescription("Time required to fully recharge the energy reserve.", new AcceptableValueRange<float>(1f, 120f)));
 		_trailInterval = SandevistanConfig.Bind<float>("Trail", "SampleInterval", 0.03f,
-			new ConfigDescription("Real-time interval between afterimage samples, in seconds.", new AcceptableValueRange<float>(0.02f, 0.2f)));
+			new ConfigDescription("Real-time interval between afterimage samples, in seconds. Higher = better performance.", new AcceptableValueRange<float>(0.02f, 0.2f)));
 		_fadeDuration = SandevistanConfig.Bind<float>("Trail", "AfterimageLifetime", 1.2f,
 			new ConfigDescription("How long each afterimage remains visible, in seconds.", new AcceptableValueRange<float>(0.08f, 2f)));
 		_maxGhosts = SandevistanConfig.Bind<int>("Trail", "AfterimageCount", 96,
-			new ConfigDescription("Maximum number of simultaneous afterimages before older snapshots are reused.", new AcceptableValueRange<int>(1, 150)));
+			new ConfigDescription("Maximum number of simultaneous afterimages. Lower = better performance.", new AcceptableValueRange<int>(1, 150)));
 		_ghostSpacing = SandevistanConfig.Bind<float>("Trail", "AfterimageSpacing", 0.2f,
-			new ConfigDescription("Minimum player travel distance before another afterimage is created.", new AcceptableValueRange<float>(0.05f, 2f)));
+			new ConfigDescription("Minimum player travel distance before another afterimage is created. Higher = better performance.", new AcceptableValueRange<float>(0.05f, 2f)));
 		_ghostOpacity = SandevistanConfig.Bind<float>("Trail", "AfterimageOpacity", 0.9f,
 			new ConfigDescription("Maximum opacity of a newly created afterimage.", new AcceptableValueRange<float>(0f, 1f)));
 		_ghostIntensity = SandevistanConfig.Bind<float>("Trail", "Intensity", 1.6f,
