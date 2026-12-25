@@ -40,7 +40,10 @@ Requisitos: `GAME_ROOT` apuntando a la instalación de ULTRAKILL, `.NET SDK`, `g
 
 Archivos principales:
 
-- `SandevistanPlugin.cs` — plugin principal; config, estado, cyberpsychosis, lockout, OnGUI/HUD, parches Harmony, entrada de teclas.
+- `SandevistanPlugin.cs` — plugin principal (partial): campos, Awake, lifecycle, Update/LateUpdate, SetActive, cyberpsychosis, HUD/OnGUI, resolución de jugador, estáticos de tiempo.
+- `SandevistanPlugin.Harmony.cs` — partial: SetupHarmony, TryPatch*, PatchBoostedEnemyClasses, PatchExternalCameraMod, helpers de reflection.
+- `SandevistanPlugin.Ghosts.cs` — partial: afterimages del jugador (TrySpawnGhost, CreateGhostSnapshot, CaptureGhost, UpdateGhosts, CleanupGhosts, materiales/shader).
+- `SandevistanPlugin.Audio.cs` — partial: carga/decodificación de WAV (LoadWavAsset, DecodeWav, IsGitLfsPointer), síntesis de clips, PlaySfx.
 - `Patches.cs` — transpilers Harmony (tiempo del jugador, armas, enemigos, proyectiles, cohetes montados, invokes, rigidbody).
 - `CoinInteractionPatch.cs` — transpiler de monedas/armamento: reescribe `Invoke`/`CancelInvoke` de 6 callbacks (`StartCheckingSpeed`, `ReflectRevolver`, `PiercingShotCheck`, `TripleTime`, `TripleTimeEnd`, `DoubleTime`) en `Coin` y `RevolverBeam` al reloj de armamento, e inserta `CoinRedirectDelay` antes del `Invoke` de `ReflectRevolver` (0.5s default, 0=vanilla).
 - `SandevistanEnemyBoost.cs` — boost de enemigos sandevistados (tiempo del jugador, IA, animador, NavMesh, marcador visual/glow persistente, `Reactivate()`).
