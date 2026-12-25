@@ -124,6 +124,28 @@ internal static class CoinInteractionPatch
                 instruction.operand = playerInvoke;
                 RewrittenCallbacks++;
             }
+            else if (Equals(instruction.operand, invoke) && playerInvoke != null)
+            {
+                // An Invoke call was found but its callback name could not be
+                // resolved within the scan window. If the name is one of the
+                // six armament callbacks it may stay on the slowed world clock
+                // and never fire during Sandevistan.
+                if (TryGetCallbackName(rewritten, i, out string unresolved))
+                {
+                    if (PlayerClockCallbacks.Contains(unresolved))
+                    {
+                        UnityEngine.Debug.LogWarning(
+                            "[Sandevistan] Armament Invoke(\"" + unresolved +
+                            "\") could not be rewritten to the armament clock — it will fire on the slowed world clock.");
+                    }
+                }
+                else
+                {
+                    UnityEngine.Debug.LogWarning(
+                        "[Sandevistan] Coin/RevolverBeam Invoke with unresolved method name at IL index " +
+                        i + " — verify CoinInteractionPatch is covering all call sites.");
+                }
+            }
         }
 
         return rewritten;
@@ -132,9 +154,11 @@ internal static class CoinInteractionPatch
     private static bool TryGetCallbackName(
         List<CodeInstruction> instructions, int invokeIndex, out string callback)
     {
-        // The game emits ldstr, the delay and then Invoke. Looking back only
-        // within that call site avoids rewriting unrelated Invoke callbacks.
-        for (int i = invokeIndex - 1; i >= 0 && i >= invokeIndex - 4; i--)
+        // The game emits ldstr, the delay and then Invoke. The window is widened
+        // to 8 instructions so that compiler-emitted intermediate expressions
+        // (e.g. a conditional or a method call producing the delay float) do not
+        // push the ldstr out of the original 4-instruction scan range.
+        for (int i = invokeIndex - 1; i >= 0 && i >= invokeIndex - 8; i--)
         {
             if (instructions[i].opcode == OpCodes.Ldstr)
             {
