@@ -170,11 +170,11 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private void FixedUpdate()
     {
         if (!_captured || !SandevistanPlugin.IsActive ||
-            (_customGravity != null && _customGravity.isActiveAndEnabled) ||
             (_enemy != null && _enemy.grounded))
         {
             return;
         }
+        bool customGravityActive = _customGravity != null && _customGravity.isActiveAndEnabled;
         float factor = Factor;
         float additionalGravityScale = factor * factor - 1f;
         if (additionalGravityScale <= 0.0001f)
@@ -183,10 +183,16 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         }
         foreach (Rigidbody body in _gravityBodies)
         {
-            if (body != null && !body.isKinematic && body.useGravity)
+            if (body == null || body.isKinematic)
             {
-                // Native gravity still runs on the slowed world step. Supply only
-                // the missing acceleration before Unity solves this physics step.
+                continue;
+            }
+            // Native gravity and CustomGravity both run on the slowed world step
+            // (1x G). Supply the missing acceleration so boosted bodies fall at
+            // the correct logical rate. CustomGravity bodies usually have
+            // useGravity=false, so they need the same compensation as native ones.
+            if (body.useGravity || customGravityActive)
+            {
                 body.AddForce(Physics.gravity * additionalGravityScale, ForceMode.Acceleration);
             }
         }
