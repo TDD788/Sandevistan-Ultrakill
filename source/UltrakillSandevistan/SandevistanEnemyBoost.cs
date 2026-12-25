@@ -95,6 +95,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         }
         _customGravity = GetComponentInChildren<CustomGravity>(true);
         _gravityBodies = GetComponentsInChildren<Rigidbody>(true);
+        _bodyCollider = GetComponentInChildren<Collider>(true);
         _agent = GetComponent<NavMeshAgent>();
         if (_agent != null)
         {
@@ -213,7 +214,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         }
         if (_bodyCollider == null || !_bodyCollider.enabled)
         {
-            _bodyCollider = GetComponent<Collider>();
+            _bodyCollider = GetComponentInChildren<Collider>(true);
         }
         if (_bodyCollider == null || !_bodyCollider.enabled)
         {
