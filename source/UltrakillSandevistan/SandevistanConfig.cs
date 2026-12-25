@@ -219,6 +219,14 @@ internal static class SandevistanConfig
         return result;
     }
 
+    public static string Describe(string section, string key)
+    {
+        ConfigDefinition definition = new ConfigDefinition(section, key);
+        if (_config != null && _config.ContainsKey(definition))
+            return _config[definition].Description?.Description ?? "";
+        return "";
+    }
+
     public static void Reset(string section, string key)
     {
         try

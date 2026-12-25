@@ -36,8 +36,15 @@ internal sealed class SandevistanConfigMenu
     private readonly List<string> _sections = new List<string>();
 
     private readonly SandevistanConfigPreview _preview;
+    private readonly Func<float> _energy;
+    private readonly Func<bool> _implantActive;
+    private readonly Dictionary<string, float> _tabHover = new Dictionary<string, float>();
+    private readonly Dictionary<string, string> _lastValues = new Dictionary<string, string>();
+    private readonly Dictionary<string, float> _changedAt = new Dictionary<string, float>();
+    private List<(string Section, string Key, string Value, Type Type, string DefaultValue)> _all;
+    private float _sectionChangedAt;
     private GUIStyle _title, _label, _small, _button, _tab, _field, _slider, _thumb;
-    private Texture2D _white, _fieldBack, _thumbBack;
+    private Texture2D _white, _fieldBack;
     private string _capturing;
     private Vector2 _scroll;
     private string _section = "Controls";
@@ -48,11 +55,18 @@ internal sealed class SandevistanConfigMenu
     private CursorLockMode _previousLock;
     private bool _previousCursor;
     private bool _typing;
+    private bool _previousPaused;
+    private bool _previousAudioPause;
+    private bool _releasePending;
+    private int _closedFrame;
 
     internal bool IsOpen { get; private set; }
 
-    internal SandevistanConfigMenu(SandevistanConfig.ConfigEntry<KeyCode> menuKey, SandevistanConfig.ConfigEntry<KeyCode> toggleKey)
+    internal SandevistanConfigMenu(SandevistanConfig.ConfigEntry<KeyCode> menuKey, SandevistanConfig.ConfigEntry<KeyCode> toggleKey,
+        Func<float> energy, Func<bool> implantActive)
     {
+        _energy = energy;
+        _implantActive = implantActive;
         _menuKey = menuKey;
         _toggleKey = toggleKey;
         _preview = new SandevistanConfigPreview();
@@ -71,6 +85,9 @@ internal sealed class SandevistanConfigMenu
         _previousLock = Cursor.lockState;
         _previousCursor = Cursor.visible;
         _previousTimeScale = Time.timeScale;
+        _previousPaused = SandevistanGameBridge.GamePaused();
+        _previousAudioPause = AudioListener.pause;
+        _releasePending = false;
         SandevistanGameBridge.SetPaused(true);
         SandevistanGameBridge.SetPlayerInputLocked(true);
         Enforce();
@@ -85,14 +102,26 @@ internal sealed class SandevistanConfigMenu
         IsOpen = false;
         _capturing = null;
         SandevistanConfig.Save();
-        SandevistanGameBridge.SetPlayerInputLocked(false);
-        SandevistanGameBridge.SetPaused(false);
-        if (!SandevistanGameBridge.GamePaused())
+        SandevistanGameBridge.SetPaused(_previousPaused);
+        AudioListener.pause = _previousAudioPause;
+        Time.timeScale = _previousTimeScale;
+        Cursor.lockState = _previousLock;
+        Cursor.visible = _previousCursor;
+        // Input comes back once the closing key or click is released, so it
+        // neither fires a weapon nor opens the game's pause menu.
+        _releasePending = true;
+        _closedFrame = Time.frameCount;
+    }
+
+    private void ReleaseWhenSafe()
+    {
+        if (!_releasePending || Time.frameCount <= _closedFrame + 1 || Input.GetKey(KeyCode.Escape) ||
+            Input.GetKey(_menuKey.Value) || Input.GetMouseButton(0) || Input.GetMouseButton(1))
         {
-            Time.timeScale = _previousTimeScale;
-            Cursor.lockState = _previousLock;
-            Cursor.visible = _previousCursor;
+            return;
         }
+        _releasePending = false;
+        SandevistanGameBridge.SetPlayerInputLocked(false);
     }
 
     internal void Enforce()
@@ -104,6 +133,7 @@ internal sealed class SandevistanConfigMenu
         SandevistanGameBridge.SetPaused(true);
         SandevistanGameBridge.SetPlayerInputLocked(true);
         Time.timeScale = 0f;
+        AudioListener.pause = true;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
@@ -115,6 +145,12 @@ internal sealed class SandevistanConfigMenu
             CaptureKey();
             return;
         }
+        if (IsOpen && Input.GetKeyDown(KeyCode.Escape))
+        {
+            Close();
+            return;
+        }
+        ReleaseWhenSafe();
         if (Input.GetKeyDown(_menuKey.Value) && !(IsOpen && _typing))
         {
             if (IsOpen)
@@ -174,6 +210,8 @@ internal sealed class SandevistanConfigMenu
         int depth = GUI.depth;
         GUI.depth = -1000;
 
+        // Read the settings once per GUI event instead of once per widget group.
+        _all = SandevistanConfig.GetAllEntries();
         float intro = SandevistanFx.EaseOutCubic((Time.unscaledTime - _openedAt) / 0.22f);
         Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.65f * intro));
 
@@ -197,14 +235,16 @@ internal sealed class SandevistanConfigMenu
         {
             DrawTabs(new Rect(window.x + 20f, window.y + 84f, 190f, window.height - 130f));
             DrawRows(new Rect(window.x + 224f, window.y + 84f, window.width - 256f - PreviewWidth, window.height - 130f));
+            GUI.color = new Color(1f, 1f, 1f, intro * Mathf.Lerp(0.25f, 1f, SectionEase()));
             _preview.Draw(new Rect(window.xMax - 20f - PreviewWidth, window.y + 84f, PreviewWidth, window.height - 130f),
                 PreviewSection(), _small, _white);
+            GUI.color = new Color(1f, 1f, 1f, intro);
             string footer = _capturing != null ? "Press a key (Esc cancels)"
                 : _notice.Length > 0 ? _notice
-                : _menuKey.Value + " closes and saves. Changes apply live.";
+                : "Esc or " + _menuKey.Value + " closes and saves. Changes apply live.";
             Text(new Rect(window.x + 20f, window.yMax - 34f, 700f, 22f), footer, _small, _capturing != null || _notice.Length > 0 ? Yellow : Dim);
         }
-        for (float y = window.y + 4f; y < window.yMax - 30f; y += 4f)
+        for (float y = window.y + 6f; y < window.y + 72f; y += 4f)
         {
             Fill(new Rect(window.x, y, window.width, 1f), new Color(0f, 0f, 0f, 0.13f));
         }
@@ -250,47 +290,100 @@ internal sealed class SandevistanConfigMenu
         Fill(new Rect(window.x, window.y, 4f, window.height - 36f), Yellow);
         Fill(new Rect(window.x, window.yMax - 2f, window.width - 36f, 2f), Cyan);
         Fill(new Rect(window.x + 20f, window.y + 74f, window.width - 40f, 1f), Cyan);
-        for (int stripe = 0; stripe < 14; stripe++)
-        {
-            for (int slice = 0; slice < 10; slice++)
-            {
-                Fill(new Rect(window.x + 370f + stripe * 18f + (9 - slice) * 1.2f, window.y + 30f + slice * 2f, 8f, 2f),
-                    new Color(Yellow.r, Yellow.g, Yellow.b, 0.75f));
-            }
-        }
+        // One tiled draw instead of dozens of slices.
+        Color previous = GUI.color;
+        GUI.color = new Color(Yellow.r, Yellow.g, Yellow.b, 0.8f * previous.a);
+        GUI.DrawTextureWithTexCoords(new Rect(window.x + 20f, window.y + 71f, 190f, 6f), SandevistanUiKit.Stripes, new Rect(0f, 0f, 190f / 12f, 0.5f));
+        GUI.color = previous;
 
-        bool glitch = t % 3.5f < 0.14f;
-        float shift = glitch ? Mathf.Sin(t * 90f) * 7f : 0f;
-        Text(new Rect(window.x + 23f + shift, window.y + 14f, 340f, 40f), "SANDEVISTAN", _title, Red);
-        Text(new Rect(window.x + 17f - shift, window.y + 14f, 340f, 40f), "SANDEVISTAN", _title, new Color(Cyan.r, Cyan.g, Cyan.b, 0.8f));
+        // Occasional interference only.
+        bool glitch = t % 6f < 0.12f;
+        float shift = glitch ? Mathf.Sin(t * 90f) * 5f : 2f;
+        Text(new Rect(window.x + 20f + shift, window.y + 14f, 340f, 40f), "SANDEVISTAN", _title, new Color(Red.r, Red.g, Red.b, 0.8f));
+        if (glitch)
+        {
+            Text(new Rect(window.x + 20f - shift, window.y + 14f, 340f, 40f), "SANDEVISTAN", _title, Cyan);
+        }
         Text(new Rect(window.x + 20f, window.y + 14f, 340f, 40f), "SANDEVISTAN", _title, Yellow);
         Text(new Rect(window.x + 22f, window.y + 50f, 340f, 18f),
-            SandevistanCyberFx.Corrupt("MILITECH NEURAL IMPLANT // CONFIG", glitch ? 0.2f : 0f), _small, Cyan);
-        Text(new Rect(window.xMax - 330f, window.yMax - 30f, 280f, 18f),
-            "SYS.ONLINE  0x" + (0xA000 + (int)(t * 6f) % 0x0FFF).ToString("X4"), _small, Red);
+            SandevistanCyberFx.Corrupt("MILITECH NEURAL INTERFACE", glitch ? 0.2f : 0f), _small, Cyan);
+
+        // Real implant state and energy.
+        bool active = _implantActive();
+        float energy = Mathf.Clamp01(_energy());
+        float pulse = 0.55f + 0.45f * Mathf.Sin(t * 4f);
+        GUI.DrawTexture(new Rect(window.x + 372f, window.y + 20f, 14f, 14f), SandevistanUiKit.Glow);
+        Fill(new Rect(window.x + 376f, window.y + 24f, 6f, 6f), new Color(Cyan.r, Cyan.g, Cyan.b, pulse));
+        Text(new Rect(window.x + 392f, window.y + 19f, 200f, 18f), active ? "IMPLANT ACTIVE" : "IMPLANT STANDBY", _label, active ? Yellow : Cyan);
+        Color charge = energy < 0.2f ? Red : Yellow;
+        for (int i = 0; i < 24; i++)
+        {
+            Fill(new Rect(window.x + 372f + i * 10f, window.y + 44f, 8f, 12f), i < Mathf.CeilToInt(energy * 24f) ? charge : new Color(1f, 1f, 1f, 0.08f));
+        }
+        Text(new Rect(window.x + 620f, window.y + 43f, 80f, 18f), Mathf.RoundToInt(energy * 100f) + "%", _label, charge);
+        Text(new Rect(window.x + 700f, window.y + 45f, 120f, 18f), "BUILD " + SandevistanPlugin.PluginVersion, _small, Dim);
+
+        // Corner HUD marks.
+        Fill(new Rect(window.xMax - 18f, window.y + 8f, 10f, 2f), Cyan);
+        Fill(new Rect(window.xMax - 10f, window.y + 8f, 2f, 10f), Cyan);
+        Fill(new Rect(window.x + 10f, window.yMax - 16f, 2f, 10f), Yellow);
+        Fill(new Rect(window.x + 10f, window.yMax - 8f, 10f, 2f), Yellow);
+    }
+
+    private float SectionEase()
+    {
+        return SandevistanFx.EaseOutCubic((Time.unscaledTime - _sectionChangedAt) / 0.2f);
+    }
+
+    private static bool IsModified(string value, string fallback)
+    {
+        return !string.Equals(value, fallback, StringComparison.OrdinalIgnoreCase);
     }
 
     private void DrawTabs(Rect area)
     {
         RefreshSections();
-        float y = area.y;
-        int number = 0;
+        Text(new Rect(area.x, area.y, area.width, 16f), "CONFIGURATION SECTORS", _small, Dim);
+        float y = area.y + 20f;
         foreach (string section in _sections)
         {
-            number++;
             bool selected = _search.Length == 0 && section == _section;
-            Rect rect = new Rect(area.x, y, area.width, 34f);
-            CutPanel(rect, selected ? Yellow : Panel, 10f);
-            Fill(new Rect(rect.x, rect.y, selected ? 6f : 2f, rect.height), selected ? Red : Cyan);
-            if (GUI.Button(rect, "", _tab))
+            Rect rect = new Rect(area.x, y, area.width, 32f);
+            _tabHover.TryGetValue(section, out float hover);
+            if (Event.current.type == EventType.Repaint)
+            {
+                hover = Mathf.MoveTowards(hover, rect.Contains(Event.current.mousePosition) ? 1f : 0f, Time.unscaledDeltaTime * 8f);
+                _tabHover[section] = hover;
+            }
+            CutPanel(rect, selected ? new Color(0.16f, 0.17f, 0.24f, 1f) : Color.Lerp(Panel, new Color(0.14f, 0.19f, 0.28f, 1f), hover), 8f);
+            Fill(new Rect(rect.x, rect.y, selected ? 5f : 2f + 2f * hover, rect.height), selected ? Yellow : Cyan);
+            if (GUI.Button(rect, "", _tab) && section != _section | _search.Length > 0)
             {
                 _section = section;
                 _search = "";
                 _scroll = Vector2.zero;
+                _sectionChangedAt = Time.unscaledTime;
                 GUI.FocusControl(null);
             }
-            Text(new Rect(rect.x + 14f, rect.y, rect.width, rect.height), number.ToString("00") + " // " + section.ToUpperInvariant(), _label, selected ? Color.black : Color.white);
-            y += 38f;
+            float x = rect.x + 12f + 4f * hover;
+            string[] icon = SandevistanUiKit.Icon(section);
+            for (int row = 0; row < 5; row++)
+            {
+                for (int column = 0; column < 5; column++)
+                {
+                    if (icon[row][column] == '#')
+                    {
+                        Fill(new Rect(x + column * 3f, rect.y + 8f + row * 3f, 3f, 3f), selected ? Yellow : Cyan);
+                    }
+                }
+            }
+            Text(new Rect(x + 24f, rect.y, rect.width, rect.height), section.ToUpperInvariant(), _label, selected ? Yellow : Color.white);
+            if (_all.Exists(e => e.Section == section && IsModified(e.Value, e.DefaultValue)))
+            {
+                Fill(new Rect(rect.xMax - 14f, rect.y + 13f, 6f, 6f), Red);
+            }
+            // Extra gap between core, combat, presentation and technical groups.
+            y += section == "Cyberpsychosis" || section == "Combat" || section == "Audio" ? 42f : 35f;
         }
     }
 
@@ -301,7 +394,7 @@ internal sealed class SandevistanConfigMenu
             return;
         }
         HashSet<string> found = new HashSet<string>();
-        foreach (var entry in SandevistanConfig.GetAllEntries())
+        foreach (var entry in _all)
         {
             found.Add(entry.Section);
         }
@@ -318,7 +411,7 @@ internal sealed class SandevistanConfigMenu
     private List<(string section, string key, string value, Type type, string def)> VisibleEntries()
     {
         var result = new List<(string, string, string, Type, string)>();
-        foreach (var entry in SandevistanConfig.GetAllEntries())
+        foreach (var entry in _all)
         {
             bool match = _search.Length == 0
                 ? entry.Section == _section
@@ -334,7 +427,8 @@ internal sealed class SandevistanConfigMenu
     private void DrawRows(Rect area)
     {
         var entries = VisibleEntries();
-        if (_search.Length == 0 && Button(new Rect(area.xMax - 150f, area.y - 30f, 150f, 24f), "Reset section", Panel))
+        bool sectionChanged = entries.Exists(e => !string.Equals(e.value, e.def, StringComparison.OrdinalIgnoreCase));
+        if (_search.Length == 0 && sectionChanged && Button(new Rect(area.xMax - 150f, area.y - 30f, 150f, 24f), "Reset section", Panel))
         {
             SandevistanConfig.ResetSection(_section);
             _notice = "Section reset to defaults.";
@@ -342,10 +436,14 @@ internal sealed class SandevistanConfigMenu
 
         Rect content = new Rect(0f, 0f, area.width - 20f, entries.Count * RowHeight);
         _scroll = GUI.BeginScrollView(area, _scroll, content);
+        float ease = SectionEase();
+        Color tint = GUI.color;
+        GUI.color = new Color(tint.r, tint.g, tint.b, tint.a * ease);
         for (int i = 0; i < entries.Count; i++)
         {
-            DrawRow(entries[i], new Rect(0f, i * RowHeight, content.width, RowHeight - 6f));
+            DrawRow(entries[i], new Rect((1f - ease) * 24f, i * RowHeight, content.width, RowHeight - 6f));
         }
+        GUI.color = tint;
         GUI.EndScrollView();
     }
 
@@ -357,6 +455,18 @@ internal sealed class SandevistanConfigMenu
 
         CutPanel(row, row.Contains(Event.current.mousePosition) ? new Color(0.11f, 0.13f, 0.2f, 1f) : Panel, 10f);
 
+        string id = section + "." + key;
+        if (_lastValues.TryGetValue(id, out string before) && before != currentValue)
+        {
+            _changedAt[id] = Time.unscaledTime;
+        }
+        _lastValues[id] = currentValue;
+        if (_changedAt.TryGetValue(id, out float changed))
+        {
+            float flash = 1f - Mathf.Clamp01((Time.unscaledTime - changed) / 0.4f);
+            Fill(new Rect(row.x, row.y, 3f + 5f * flash, row.height), new Color(Cyan.r, Cyan.g, Cyan.b, flash));
+        }
+
         string name = Humanize(key);
         if (_search.Length > 0)
         {
@@ -365,6 +475,8 @@ internal sealed class SandevistanConfigMenu
         // Amarillo: valor distinto al default (cambiado por el usuario).
         bool isDefault = string.Equals(currentValue, entry.def, StringComparison.OrdinalIgnoreCase);
         Text(new Rect(row.x + 14f, row.y + 6f, 290f, 20f), name, _label, isDefault ? Color.white : Yellow);
+
+        Text(new Rect(row.x + 14f, row.y + 26f, 296f, 34f), SandevistanConfig.Describe(section, key), _small, Dim);
 
         // Use real type from config entry when available; fall back to parsing.
         Type valueType = entry.type ?? typeof(string);
@@ -406,10 +518,10 @@ internal sealed class SandevistanConfigMenu
             if (!float.TryParse(currentValue, NumberStyles.Float, CultureInfo.InvariantCulture, out number)) number = 0f;
             GetRange(section, key, false, out float min, out float max);
             float clamped = Mathf.Clamp(number, min, max);
-            Text(new Rect(controlRect.x, controlRect.y - 2f, 38f, 14f), min.ToString("0.##", CultureInfo.InvariantCulture), _small, Dim);
-            Text(new Rect(controlRect.x + 150f, controlRect.y - 2f, 38f, 14f), max.ToString("0.##", CultureInfo.InvariantCulture), _small, Dim);
+            Text(new Rect(controlRect.x, controlRect.y + 27f, 40f, 14f), min.ToString("0.##", CultureInfo.InvariantCulture), _small, Dim);
+            Text(new Rect(controlRect.x + 150f, controlRect.y + 27f, 40f, 14f), max.ToString("0.##", CultureInfo.InvariantCulture), _small, Dim);
             float next = Slider(new Rect(controlRect.x, controlRect.y + 6f, controlRect.width, controlRect.height), clamped, min, max);
-            if (!Mathf.Approximately(next, number))
+            if (!Mathf.Approximately(next, clamped))
             {
                 SandevistanConfig.Set(section, key, next);
                 number = next;
@@ -429,10 +541,10 @@ internal sealed class SandevistanConfigMenu
             if (!int.TryParse(currentValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) number = 0;
             GetRange(section, key, true, out float min, out float max);
             int clamped = Mathf.Clamp(number, (int)min, (int)max);
-            Text(new Rect(controlRect.x, controlRect.y - 2f, 38f, 14f), ((int)min).ToString(), _small, Dim);
-            Text(new Rect(controlRect.x + 150f, controlRect.y - 2f, 38f, 14f), ((int)max).ToString(), _small, Dim);
+            Text(new Rect(controlRect.x, controlRect.y + 27f, 40f, 14f), ((int)min).ToString(), _small, Dim);
+            Text(new Rect(controlRect.x + 150f, controlRect.y + 27f, 40f, 14f), ((int)max).ToString(), _small, Dim);
             int next = Mathf.RoundToInt(Slider(new Rect(controlRect.x, controlRect.y + 6f, controlRect.width, controlRect.height), clamped, min, max));
-            if (next != number)
+            if (next != clamped)
             {
                 SandevistanConfig.Set(section, key, next);
                 number = next;
@@ -459,13 +571,13 @@ internal sealed class SandevistanConfigMenu
             };
             int idx = Array.IndexOf(presets, normalizedPreset);
             if (idx < 0) idx = 1;
-            if (GUI.Button(new Rect(controlRect.x, controlRect.y, 28f, 28f), "<", _tab))
+            if (Button(new Rect(controlRect.x, controlRect.y, 28f, 28f), "<", Back))
             {
                 idx = (idx - 1 + presets.Length) % presets.Length;
                 SandevistanConfig.Set(section, key, presets[idx]);
             }
             Text(new Rect(controlRect.x + 34f, controlRect.y + 4f, 130f, 20f), presets[idx], _label, Yellow);
-            if (GUI.Button(new Rect(controlRect.x + 170f, controlRect.y, 28f, 28f), ">", _tab))
+            if (Button(new Rect(controlRect.x + 170f, controlRect.y, 28f, 28f), ">", Back))
             {
                 idx = (idx + 1) % presets.Length;
                 SandevistanConfig.Set(section, key, presets[idx]);
@@ -481,7 +593,7 @@ internal sealed class SandevistanConfigMenu
             }
         }
 
-        if (Button(new Rect(row.xMax - 50f, row.y + 18f, 44f, 24f), "↻", new Color(0.18f, 0.08f, 0.1f, 1f)))
+        if (!isDefault && Button(new Rect(row.xMax - 50f, row.y + 18f, 44f, 24f), "↻", new Color(0.18f, 0.08f, 0.1f, 1f)))
         {
             SandevistanConfig.Reset(section, key);
             _notice = "Reset: " + name;
@@ -540,9 +652,28 @@ internal sealed class SandevistanConfigMenu
 
     private float Slider(Rect rect, float value, float min, float max)
     {
-        Fill(new Rect(rect.x, rect.y + 12f, 188f, 4f), new Color(0.22f, 0.25f, 0.34f, 1f));
-        Fill(new Rect(rect.x, rect.y + 12f, 188f * Mathf.InverseLerp(min, max, value), 4f), Cyan);
-        return GUI.HorizontalSlider(new Rect(rect.x, rect.y + 5f, 188f, 18f), value, min, max, _slider, _thumb);
+        const float length = 188f;
+        const float grab = 16f;
+        Rect hit = new Rect(rect.x, rect.y + 2f, length, 20f);
+        float next = GUI.HorizontalSlider(hit, value, min, max, _slider, _thumb);
+        float ratio = Mathf.InverseLerp(min, max, next);
+        float centre = rect.x + grab * 0.5f + ratio * (length - grab);
+        float middle = rect.y + 12f;
+        bool hot = hit.Contains(Event.current.mousePosition);
+
+        Fill(new Rect(rect.x, middle - 3f, length, 6f), new Color(0.16f, 0.19f, 0.28f, 1f));
+        Fill(new Rect(rect.x, middle - 3f, centre - rect.x, 6f), Cyan);
+        Fill(new Rect(rect.x, middle - 3f, centre - rect.x, 2f), new Color(1f, 1f, 1f, 0.35f));
+        Color previous = GUI.color;
+        float halo = hot ? 34f : 24f;
+        GUI.color = new Color(Yellow.r, Yellow.g, Yellow.b, previous.a * (hot ? 0.8f : 0.45f));
+        GUI.DrawTexture(new Rect(centre - halo * 0.5f, middle - halo * 0.5f, halo, halo), SandevistanUiKit.Glow);
+        GUI.color = new Color(Yellow.r, Yellow.g, Yellow.b, previous.a);
+        GUI.DrawTexture(new Rect(centre - 8f, middle - 8f, 16f, 16f), SandevistanUiKit.Knob);
+        GUI.color = new Color(Back.r, Back.g, Back.b, previous.a);
+        GUI.DrawTexture(new Rect(centre - 3f, middle - 3f, 6f, 6f), SandevistanUiKit.Knob);
+        GUI.color = previous;
+        return next;
     }
 
     private static string Humanize(string key)
@@ -597,7 +728,6 @@ internal sealed class SandevistanConfigMenu
         }
         _white = Solid(Color.white);
         _fieldBack = Solid(new Color(0.02f, 0.025f, 0.045f, 1f));
-        _thumbBack = Solid(Yellow);
         _title = Style(GUI.skin.label, 30, FontStyle.Bold, TextAnchor.UpperLeft);
         _label = Style(GUI.skin.label, 14, FontStyle.Bold, TextAnchor.MiddleLeft);
         _small = Style(GUI.skin.label, 11, FontStyle.Normal, TextAnchor.UpperLeft);
@@ -609,8 +739,7 @@ internal sealed class SandevistanConfigMenu
         _field.normal.background = _field.focused.background = _field.hover.background = _fieldBack;
         _field.focused.textColor = _field.hover.textColor = Color.white;
         _slider = new GUIStyle { fixedHeight = 18f };
-        _thumb = new GUIStyle { fixedWidth = 10f, fixedHeight = 18f };
-        _thumb.normal.background = _thumb.hover.background = _thumb.active.background = _thumbBack;
+        _thumb = new GUIStyle { fixedWidth = 16f, fixedHeight = 18f };
     }
 
     private static GUIStyle Style(GUIStyle source, int size, FontStyle font, TextAnchor anchor)
@@ -623,7 +752,10 @@ internal sealed class SandevistanConfigMenu
     internal void Destroy()
     {
         Close();
-        foreach (Texture2D texture in new[] { _white, _fieldBack, _thumbBack })
+        _releasePending = false;
+        SandevistanGameBridge.SetPlayerInputLocked(false);
+        SandevistanUiKit.Destroy();
+        foreach (Texture2D texture in new[] { _white, _fieldBack })
         {
             if (texture != null)
             {

@@ -1,12 +1,14 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 
 namespace UltrakillSandevistan;
 
 /// <summary>
-/// Best-effort reflection read of ULTRAKILL's pause flag. The mod never writes
-/// the game's input state, so it cannot leave weapons locked.
+/// Best-effort access to ULTRAKILL's pause flag and input while the config menu
+/// is open. Everything changed here is restored when the menu closes.
 /// </summary>
 internal static class SandevistanGameBridge
 {
@@ -91,49 +93,87 @@ internal static class SandevistanGameBridge
 		}
 	}
 
-	internal static void ClearLockedInputState()
-	{
-		_disabledBehaviours.Clear();
-		_playerInputLocked = false;
-	}
-
 	private static bool _playerInputLocked;
-	private static readonly System.Collections.Generic.Dictionary<Behaviour, bool> _disabledBehaviours = new System.Collections.Generic.Dictionary<Behaviour, bool>();
+	private static readonly HashSet<object> _disabledActions = new HashSet<object>();
+	private static readonly Dictionary<Behaviour, bool> _disabledBehaviours = new Dictionary<Behaviour, bool>();
+	private static MethodInfo _listEnabledActions;
 
 	/// <summary>
-	/// Best-effort lock of camera look and weapon/fire input while our menu is open.
-	/// Disables common ULTRAKILL control components and restores their previous state.
+	/// Blocks every player action (move, look, fire, use, pause) by disabling the
+	/// enabled Input System actions. Call every frame while locked: it also catches
+	/// actions the game re-enables. The menu reads legacy Input and IMGUI, so it
+	/// keeps working.
 	/// </summary>
 	internal static void SetPlayerInputLocked(bool locked)
 	{
+		if (!locked)
+		{
+			ReleaseInput();
+			return;
+		}
+		if (!DisableEnabledActions() && !_playerInputLocked)
+		{
+			// Fallback without the Input System: switch off the weapon scripts.
+			TryDisable("GunControl");
+			TryDisable("FistControl");
+			TryDisable("HookArm");
+		}
+		_playerInputLocked = true;
+	}
+
+	/// <summary>Gives back exactly what was switched off.</summary>
+	internal static void ClearLockedInputState()
+	{
+		ReleaseInput();
+	}
+
+	private static bool DisableEnabledActions()
+	{
 		try
 		{
-			if (locked == _playerInputLocked) return;
-			if (locked)
+			_listEnabledActions ??= Type.GetType("UnityEngine.InputSystem.InputSystem, Unity.InputSystem")
+				?.GetMethod("ListEnabledActions", Type.EmptyTypes);
+			if (!(_listEnabledActions?.Invoke(null, null) is IEnumerable actions))
 			{
-				_disabledBehaviours.Clear();
-				// Don't disable CameraController/NewMovement here: restoring them can leave camera frozen until pause/unpause.
-				TryDisable("GunControl");
-				TryDisable("FistControl");
-				TryDisable("HookArm");
-				TryDisable("PlatformerMovement");
-				TryDisable("WeaponPos");
-				_playerInputLocked = true;
+				return false;
 			}
-			else
+			foreach (object action in actions)
 			{
-				foreach (var kv in _disabledBehaviours)
-				{
-					if (kv.Key != null) kv.Key.enabled = kv.Value;
-				}
-				_disabledBehaviours.Clear();
-				_playerInputLocked = false;
+				action.GetType().GetMethod("Disable", Type.EmptyTypes)?.Invoke(action, null);
+				_disabledActions.Add(action);
 			}
+			return true;
 		}
-		catch (Exception)
+		catch (Exception exception)
 		{
-			_playerInputLocked = locked;
+			SandevistanPlugin.LogDebug("Input lock failed: " + exception.Message);
+			return false;
 		}
+	}
+
+	private static void ReleaseInput()
+	{
+		foreach (object action in _disabledActions)
+		{
+			try
+			{
+				action.GetType().GetMethod("Enable", Type.EmptyTypes)?.Invoke(action, null);
+			}
+			catch (Exception)
+			{
+				// The action was disposed with its scene.
+			}
+		}
+		_disabledActions.Clear();
+		foreach (KeyValuePair<Behaviour, bool> pair in _disabledBehaviours)
+		{
+			if (pair.Key != null)
+			{
+				pair.Key.enabled = pair.Value;
+			}
+		}
+		_disabledBehaviours.Clear();
+		_playerInputLocked = false;
 	}
 
 	private static void TryDisable(string typeName)

@@ -1,6 +1,29 @@
 # Changelog
 
+## 3.4.0 -- 2026-12-25
+
+### Version bump
+- Version 3.4.0 across manifest, plugin, Thunderstore config and release validator.
+- StyleHUD included in player-time patches: weapon freshness meter no longer freezes while Sandevistan is active (closes issue #1).
+- Enemies spawn at normal speed; Sandevistan boost applies only on activation (no more leap attacks floating on the world clock).
+- Enemy gravity compensation is CustomGravity-aware; full arc for leap/dash-forward attacks.
+- Coin armament callback scan widened (4→8 instructions); unrewritten Invoke logs a warning instead of failing silently.
+- New `Enemies.EnemyGlow` config entry (default false): cyan emission overlay no longer blocks aim when disabled.
+- Config menu redesigned: live implant state + energy header, per-section icons, slider knobs, descriptions, reset-only-when-modified.
+- GameBridge input lock uses Input System actions (disable/restore) instead of disabling behaviours.
+
 ## 3.3.0 -- 2026-12-25
+
+### Enemy fixes
+- Sandevistan enemies no longer stop moving after turning your Sandevistan off and on again.
+- Boosted enemy leaps get full gravity for the whole arc instead of dropping halfway.
+- Enemy CustomGravity no longer runs on the player clock.
+
+### Config menu
+- Redesigned header (live implant state and energy), sidebar icons with modified markers, lit slider knobs, setting descriptions, section transitions, detailed preview silhouette, lighter scanlines.
+- Behaves as a real pause: blocks movement, camera, fire and use, pauses audio, and Esc closes it.
+- Reset buttons appear only when a value differs from its default.
+- Opening the menu no longer rewrites out-of-range values; preset arrows are visible.
 
 ### Fixed
 - Coin redirect delay now transforms whatever delay expression precedes `Invoke` instead of matching a hard-coded `ldc.r4`, and preserves instruction labels/blocks when inserting the redirect call.

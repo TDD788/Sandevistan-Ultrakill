@@ -314,15 +314,13 @@ internal sealed class SandevistanConfigPreview
 	}
 
 	// A running figure built from rectangles; x is its centre, y the floor.
+	// x is the figure's centre, y the floor.
 	private void Person(float x, float y, float scale, Color color, float time)
 	{
-		float stride = Mathf.Sin(time * 12f) * 7f * scale;
-		Fill(x - 6f * scale, y - 58f * scale, 12f * scale, 12f * scale, color);
-		Fill(x - 8f * scale, y - 45f * scale, 16f * scale, 23f * scale, color);
-		Fill(x - 14f * scale - stride * 0.5f, y - 42f * scale, 5f * scale, 18f * scale, color);
-		Fill(x + 9f * scale + stride * 0.5f, y - 42f * scale, 5f * scale, 18f * scale, color);
-		Fill(x - 7f * scale + stride, y - 22f * scale, 6f * scale, 22f * scale, color);
-		Fill(x + 1f * scale - stride, y - 22f * scale, 6f * scale, 22f * scale, color);
+		Color previous = GUI.color;
+		GUI.color = new Color(color.r, color.g, color.b, color.a * previous.a);
+		GUI.DrawTexture(new Rect(x - 18f * scale, y - 68f * scale, 36f * scale, 72f * scale), SandevistanUiKit.Runner(time));
+		GUI.color = previous;
 	}
 
 	private void Dot(Vector2 position, Color color)

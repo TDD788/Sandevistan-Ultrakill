@@ -276,7 +276,10 @@ public partial class SandevistanPlugin
 			try
 			{
 				_harmony.Patch(target, transpiler: new HarmonyMethod(
-					typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerTimeReads))));
+					typeof(Patches).GetMethod(typeName == "CustomGravity"
+						// Shared with enemies and props: player clock only inside the player scope.
+						? nameof(Patches.ReplacePlatformerTimeReads)
+						: nameof(Patches.ReplacePlayerTimeReads))));
 				Logger.LogInfo("Patched player physics timing: " + typeName + "." + methodName);
 			}
 			catch (Exception exception)
@@ -765,6 +768,7 @@ public partial class SandevistanPlugin
 			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) }),
 			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) }),
 			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes),
+			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.IsInvoking), new[] { typeof(string) }),
 			AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(TimeSince) }),
 			AccessTools.Method(typeof(TimeSince), "op_Implicit", new[] { typeof(float) }),
 			AccessTools.PropertyGetter(typeof(Rigidbody), nameof(Rigidbody.velocity)),
