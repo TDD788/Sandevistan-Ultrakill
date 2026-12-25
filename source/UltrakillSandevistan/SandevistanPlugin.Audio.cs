@@ -10,7 +10,6 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
 
 
 namespace UltrakillSandevistan;
@@ -36,17 +35,17 @@ public partial class SandevistanPlugin
 		{
 			Logger.LogInfo("Cyberpsychosis audio loaded (" + (_cyberpsychosisChance.Value * 100f).ToString("0.#", CultureInfo.InvariantCulture) + "% activation chance).");
 		}
-		if ((Object)(object)_startClip == (Object)null)
+		if (_startClip == null)
 		{
 			Logger.LogInfo("sandevistan_start.wav unavailable; using synthesized activation audio.");
 			_startClip = SynthStartClip();
 		}
-		if ((Object)(object)_activeClip == (Object)null)
+		if (_activeClip == null)
 		{
 			Logger.LogInfo("sandevistan_active.wav unavailable; using synthesized active ambience.");
 			_activeClip = SynthActiveClip();
 		}
-		if ((Object)(object)_endClip == (Object)null)
+		if (_endClip == null)
 		{
 			Logger.LogInfo("sandevistan_end.wav unavailable; using synthesized deactivation audio.");
 			_endClip = SynthEndClip();
@@ -155,7 +154,7 @@ public partial class SandevistanPlugin
 
 	private void PlaySfx(AudioClip clip)
 	{
-		if ((Object)(object)_audio != (Object)null && (Object)(object)clip != (Object)null)
+		if (_audio != null && clip != null)
 		{
 			_audio.PlayOneShot(clip, _sfxVolume.Value);
 		}

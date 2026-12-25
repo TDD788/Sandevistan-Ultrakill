@@ -1411,9 +1411,6 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		SandevistanGroundState.TickPlayerTimers();
 		SandevistanGroundState.LogTick();
 
-		//IL_0006: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0012: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0018: Invalid comparison between Unknown and I4
 		if (!_timestopperHooksInstalled && Time.unscaledTime >= _nextTimestopperHookRetryTime)
 		{
 			_nextTimestopperHookRetryTime = Time.unscaledTime + 1f;
@@ -1426,7 +1423,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			TryPatchPlayerClasses();
 		}
 		if (IsActive &&
-			((Object)(object)_player == (Object)null || !_player.activeInHierarchy || PlayerActorNeedsRefresh()))
+			(_player == null || !_player.activeInHierarchy || PlayerActorNeedsRefresh()))
 		{
 			EnsurePlayer();
 		}
@@ -1448,7 +1445,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			Logger.LogWarning("Another mod took control of time or physics simulation. Sandevistan is shutting down to preserve native physics.");
 			SetActive(on: false, playSound: false);
 		}
-		if (IsActive && ((Object)(object)_player == (Object)null || !_player.activeInHierarchy))
+		if (IsActive && (_player == null || !_player.activeInHierarchy))
 		{
 			SetActive(on: false, playSound: false);
 		}
@@ -2144,7 +2141,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			SandevistanPlayerVelocityScaler.Restore();
 			RestorePlayerAnimatorTiming();
 			RestoreGhostSkinStates();
-			if ((Object)(object)_activeAudio != (Object)null)
+			if (_activeAudio != null)
 			{
 				_activeAudio.Stop();
 			}
@@ -2494,8 +2491,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 	private void StartActiveLoop()
 	{
-		if ((Object)(object)_activeAudio == (Object)null ||
-			((Object)(object)_activeClip == (Object)null && (Object)(object)_cyberpsychosisClip == (Object)null))
+		if (_activeAudio == null ||
+			(_activeClip == null && _cyberpsychosisClip == null))
 		{
 			return;
 		}
@@ -2976,17 +2973,5 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 		_playerAnimatorTiming.Clear();
 		_nextPlayerAnimatorScan = 0f;
-	}
-
-	static SandevistanPlugin()
-	{
-		//IL_001e: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0023: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0044: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0049: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0064: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0069: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0089: Unknown result type (might be due to invalid IL or missing references)
 	}
 }

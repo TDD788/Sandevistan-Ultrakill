@@ -10,7 +10,6 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
 
 
 namespace UltrakillSandevistan;
@@ -454,7 +453,7 @@ public partial class SandevistanPlugin
 		for (int i = 0; i < array.Length; i++)
 		{
 			Shader val = Shader.Find(array[i]);
-			if ((Object)(object)val != (Object)null)
+			if (val != null)
 			{
 				return val;
 			}
