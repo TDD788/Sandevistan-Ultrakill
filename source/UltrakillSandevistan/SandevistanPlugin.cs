@@ -14,7 +14,7 @@ using Object = UnityEngine.Object;
 
 namespace UltrakillSandevistan;
 
-[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.2.2")]
+[BepInPlugin("com.sadevgod.sandevistan", "Sandevistan", "3.3.0")]
 [BepInDependency("com.github.end-4.thornClient", BepInDependency.DependencyFlags.HardDependency)]
 [DefaultExecutionOrder(10000)]
 public class SandevistanPlugin : BaseUnityPlugin
@@ -23,7 +23,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	public const string PluginName = "Sandevistan";
 
-	public const string PluginVersion = "3.2.2";
+	public const string PluginVersion = "3.3.0";
 
 	internal static bool IsActive;
 	private static SandevistanPlugin _instance;

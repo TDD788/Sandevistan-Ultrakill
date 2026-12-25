@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-EXPECTED_VERSION = "3.2.2"
+EXPECTED_VERSION = "3.3.0"
 EXPECTED_GUID = "com.sadevgod.sandevistan"
 TEMPLATE_NAME = f"{EXPECTED_GUID}.cfg"
 OLD_TEMPLATE_NAME = "com.example.ultrakill.sandevistan.cfg"
@@ -66,7 +66,7 @@ def validate_wav_payload(data, label):
     has_data = False
     offset = 12
     while offset + 8 <= len(data):
-        chunk_id = data[offset:offset + 4]
+        chunk_id = data[offset : offset + 4]
         chunk_size = struct.unpack_from("<I", data, offset + 4)[0]
         chunk_start = offset + 8
         require(
@@ -75,8 +75,8 @@ def validate_wav_payload(data, label):
         )
         if chunk_id == b"fmt ":
             require(chunk_size >= 16, f"{label} has a truncated WAV format chunk.")
-            audio_format, channels, sample_rate, _, block_align, bits_per_sample = struct.unpack_from(
-                "<HHIIHH", data, chunk_start
+            audio_format, channels, sample_rate, _, block_align, bits_per_sample = (
+                struct.unpack_from("<HHIIHH", data, chunk_start)
             )
             if audio_format == 0xFFFE and chunk_size >= 40:
                 audio_format = struct.unpack_from("<H", data, chunk_start + 24)[0]
@@ -141,9 +141,9 @@ def parse_config_template(path):
 def parse_config_bindings(plugin):
     """Read the BepInEx Bind calls without depending on hard-coded entry counts."""
     pattern = re.compile(
-        r'(?P<variable>\w+)\s*=\s*SandevistanConfig\.Bind<(?P<type>\w+)>\('
+        r"(?P<variable>\w+)\s*=\s*SandevistanConfig\.Bind<(?P<type>\w+)>\("
         r'\s*"(?P<section>[^"]+)"\s*,\s*"(?P<key>[^"]+)"\s*,'
-        r'\s*(?P<default>[^,\r\n]+)(?P<tail>.*?)\);',
+        r"\s*(?P<default>[^,\r\n]+)(?P<tail>.*?)\);",
         re.DOTALL,
     )
     bindings = {}
@@ -159,7 +159,9 @@ def parse_config_bindings(plugin):
             r"AcceptableValueRange<[^>]+>\(([-\d.]+)f?,\s*([-\d.]+)f?\)",
             match.group("tail"),
         )
-        acceptable_range = tuple(map(float, range_match.groups())) if range_match else None
+        acceptable_range = (
+            tuple(map(float, range_match.groups())) if range_match else None
+        )
         record = {
             "variable": variable,
             "type": setting_type,
@@ -169,8 +171,13 @@ def parse_config_bindings(plugin):
             "range": acceptable_range,
         }
         definition = (section, key)
-        require(definition not in bindings, f"Duplicate BepInEx binding: {section}.{key}.")
-        require(variable not in variables, f"Duplicate BepInEx binding variable: {variable}.")
+        require(
+            definition not in bindings, f"Duplicate BepInEx binding: {section}.{key}."
+        )
+        require(
+            variable not in variables,
+            f"Duplicate BepInEx binding variable: {variable}.",
+        )
         bindings[definition] = record
         variables[variable] = record
 
@@ -198,7 +205,7 @@ def split_call_arguments(source, opening_parenthesis):
     quote = None
     escaped = False
 
-    for character in source[opening_parenthesis + 1:]:
+    for character in source[opening_parenthesis + 1 :]:
         if quote is not None:
             current.append(character)
             if escaped:
@@ -209,7 +216,7 @@ def split_call_arguments(source, opening_parenthesis):
                 quote = None
             continue
 
-        if character in ("\"", "'"):
+        if character in ('"', "'"):
             quote = character
             current.append(character)
         elif character in "([{":
@@ -219,7 +226,9 @@ def split_call_arguments(source, opening_parenthesis):
             if character == ")" and not stack:
                 arguments.append("".join(current).strip())
                 return arguments
-            require(bool(stack), "Malformed C# invocation while parsing Thorn settings.")
+            require(
+                bool(stack), "Malformed C# invocation while parsing Thorn settings."
+            )
             stack.pop()
             current.append(character)
         elif character == "," and not stack:
@@ -235,9 +244,13 @@ def normalize_thorn_default(expression):
     expression = expression.strip()
     if expression.startswith("ParseColor("):
         match = re.search(r'"([^"]+)"', expression)
-        require(match is not None, f"Could not parse Thorn color default: {expression}.")
+        require(
+            match is not None, f"Could not parse Thorn color default: {expression}."
+        )
         return match.group(1)
-    if expression.startswith("SandevistanVisualPreset.") or expression.startswith("KeyCode."):
+    if expression.startswith("SandevistanVisualPreset.") or expression.startswith(
+        "KeyCode."
+    ):
         return expression.rsplit(".", 1)[1]
     if expression.startswith('"'):
         return json.loads(expression)
@@ -311,7 +324,8 @@ def validate_source(root):
 
     template = read_text(template_path)
     require(
-        "Linear scale relative to the player: 1 = same size, 2 = double, 3 = triple." in template,
+        "Linear scale relative to the player: 1 = same size, 2 = double, 3 = triple."
+        in template,
         "Template AfterimageScale description is not the required linear text.",
     )
     require(
@@ -323,7 +337,10 @@ def validate_source(root):
     setting_keys_match = re.search(r"SettingKeys\s*=\s*\{(.*?)\};", settings, re.DOTALL)
     require(setting_keys_match is not None, "Thorn SettingKeys array was not found.")
     setting_keys = re.findall(r'"([^"]+)"', setting_keys_match.group(1))
-    require(len(setting_keys) == len(set(setting_keys)), "Thorn SettingKeys contains duplicates.")
+    require(
+        len(setting_keys) == len(set(setting_keys)),
+        "Thorn SettingKeys contains duplicates.",
+    )
 
     registered_keys = re.findall(r'\bRegister\("([^"]+)"', settings)
     require(
@@ -429,10 +446,14 @@ def validate_source(root):
         thorn_key = json.loads(arguments[0])
         definition = thorn_config_keys[thorn_key]
         binding = bind_entries.get(definition)
-        require(binding is not None, f"Thorn control {thorn_key} has no BepInEx binding.")
+        require(
+            binding is not None, f"Thorn control {thorn_key} has no BepInEx binding."
+        )
         thorn_default = normalize_thorn_default(arguments[3])
         bep_default = normalize_binding_default(binding["type"], binding["default"])
-        if isinstance(thorn_default, (int, float)) and isinstance(bep_default, (int, float)):
+        if isinstance(thorn_default, (int, float)) and isinstance(
+            bep_default, (int, float)
+        ):
             defaults_match = float(thorn_default) == float(bep_default)
         else:
             defaults_match = thorn_default == bep_default
@@ -443,7 +464,10 @@ def validate_source(root):
 
         if len(arguments) >= 7:
             try:
-                thorn_range = (float(arguments[4].rstrip("f")), float(arguments[5].rstrip("f")))
+                thorn_range = (
+                    float(arguments[4].rstrip("f")),
+                    float(arguments[5].rstrip("f")),
+                )
             except ValueError as exception:
                 raise ReleaseValidationError(
                     f"Could not parse Thorn range for {thorn_key}."
@@ -473,7 +497,9 @@ def validate_source(root):
             template_entry["type"] == config_type_names[binding["type"]],
             f"Config template type mismatch for {definition[0]}.{definition[1]}.",
         )
-        expected_default = normalize_binding_default(binding["type"], binding["default"])
+        expected_default = normalize_binding_default(
+            binding["type"], binding["default"]
+        )
         template_default = template_entry["value"]
         if binding["type"] in ("float", "int"):
             actual_default = float(template_default)
@@ -493,8 +519,14 @@ def validate_source(root):
     tracked_pairs = re.findall(r'TrackConfigEntry\("([^"]+)"\s*,\s*(\w+)', plugin)
     tracked_keys = [key for key, _ in tracked_pairs]
     tracked_variables = [variable for _, variable in tracked_pairs]
-    require(len(tracked_keys) == len(set(tracked_keys)), "TrackConfigEntry contains duplicate keys.")
-    require(len(tracked_variables) == len(set(tracked_variables)), "A BepInEx entry is tracked more than once.")
+    require(
+        len(tracked_keys) == len(set(tracked_keys)),
+        "TrackConfigEntry contains duplicate keys.",
+    )
+    require(
+        len(tracked_variables) == len(set(tracked_variables)),
+        "A BepInEx entry is tracked more than once.",
+    )
     require(
         set(tracked_variables).issubset(bind_variables),
         "TrackConfigEntry references a variable that has no BepInEx Bind call.",
@@ -509,28 +541,40 @@ def validate_source(root):
     untracked_variables = set(bind_variables) - set(tracked_variables)
     require(
         untracked_variables == intentionally_untracked,
-        "Unexpected untracked BepInEx entries: "
-        f"{sorted(untracked_variables)}.",
+        f"Unexpected untracked BepInEx entries: {sorted(untracked_variables)}.",
     )
 
     get_config_body = plugin.split("internal static object GetConfigValue", 1)[1].split(
         "internal static void ApplyThornSetting", 1
     )[0]
-    apply_thorn_body = plugin.split("internal static void ApplyThornSetting", 1)[1].split(
-        "private static Color ParseColor", 1
-    )[0]
+    apply_thorn_body = plugin.split("internal static void ApplyThornSetting", 1)[
+        1
+    ].split("private static Color ParseColor", 1)[0]
     set_setting_body = settings.split("private void SetSetting", 1)[1]
     for key in tracked_keys:
-        require(f'"{key}" =>' in get_config_body, f"GetConfigValue does not expose {key}.")
-        require(f'case "{key}":' in apply_thorn_body, f"ApplyThornSetting does not handle {key}.")
-        require(f'case "{key}":' in set_setting_body, f"SetSetting does not handle tracked setting {key}.")
+        require(
+            f'"{key}" =>' in get_config_body, f"GetConfigValue does not expose {key}."
+        )
+        require(
+            f'case "{key}":' in apply_thorn_body,
+            f"ApplyThornSetting does not handle {key}.",
+        )
+        require(
+            f'case "{key}":' in set_setting_body,
+            f"SetSetting does not handle tracked setting {key}.",
+        )
     for key in setting_keys:
-        require(key in tracked_keys, f"Thorn control {key} is not synchronized from BepInEx.")
+        require(
+            key in tracked_keys,
+            f"Thorn control {key} is not synchronized from BepInEx.",
+        )
 
     # The in-game slider ranges must match the plugin's AcceptableValueRange metadata.
-    menu_range_body = read_text(root / "source/UltrakillSandevistan/SandevistanConfigMenu.cs").split(
-        "private static void GetRange", 1
-    )[1].split("private float Slider", 1)[0]
+    menu_range_body = (
+        read_text(root / "source/UltrakillSandevistan/SandevistanConfigMenu.cs")
+        .split("private static void GetRange", 1)[1]
+        .split("private float Slider", 1)[0]
+    )
     menu_ranges = {
         (section, key): (float(minimum), float(maximum))
         for section, key, minimum, maximum in re.findall(
@@ -540,7 +584,10 @@ def validate_source(root):
     }
     for definition, binding in bind_entries.items():
         if binding["type"] in ("float", "int"):
-            require(binding["range"] is not None, f"Numeric BepInEx entry lacks a range: {definition}.")
+            require(
+                binding["range"] is not None,
+                f"Numeric BepInEx entry lacks a range: {definition}.",
+            )
             require(
                 menu_ranges.get(definition) == binding["range"],
                 f"In-game menu range mismatch for {definition[0]}.{definition[1]}.",
@@ -552,32 +599,32 @@ def validate_source(root):
         "Thorn numeric controls are not exposing their declared ranges.",
     )
     require(
-        'return found.Count > 0 ? found[0].section : _section;' in read_text(
-            root / "source/UltrakillSandevistan/SandevistanConfigMenu.cs"
-        ),
+        "return found.Count > 0 ? found[0].section : _section;"
+        in read_text(root / "source/UltrakillSandevistan/SandevistanConfigMenu.cs"),
         "Config search preview must receive the matching section name.",
     )
     require(
-        'Setting<SandevistanVisualPreset> VisualPreset' in settings
-        and 'TrackConfigEntry("VisualPreset", _visualPreset, ApplySelectedVisualPreset)' in plugin
-        and 'Enum.IsDefined(typeof(SandevistanVisualPreset), preset)' in settings,
+        "Setting<SandevistanVisualPreset> VisualPreset" in settings
+        and 'TrackConfigEntry("VisualPreset", _visualPreset, ApplySelectedVisualPreset)'
+        in plugin
+        and "Enum.IsDefined(typeof(SandevistanVisualPreset), preset)" in settings,
         "Visual preset controls are not using a validated enum and dedicated callback.",
     )
     require(
-        'private bool _isSyncingFromConfig;' in settings
-        and 'if (!_isSyncingFromConfig)' in settings
-        and 'SetSettingValue(key, value);' in settings
-        and 'previousSyncState' in settings
-        and '_isSyncingFromConfig = previousSyncState;' in settings,
+        "private bool _isSyncingFromConfig;" in settings
+        and "if (!_isSyncingFromConfig)" in settings
+        and "SetSettingValue(key, value);" in settings
+        and "previousSyncState" in settings
+        and "_isSyncingFromConfig = previousSyncState;" in settings,
         "Thorn config synchronization can echo values back as user edits.",
     )
     require(
-        'SyncAllFromSandevistanConfig();' in settings,
+        "SyncAllFromSandevistanConfig();" in settings,
         "Thorn settings do not pull current config values when the module is discovered late.",
     )
-    visual_settings_body = plugin.split("private void ApplyVisualSettings()", 1)[1].split(
-        "/// <summary>\n\t/// Applies a full visual preset profile.", 1
-    )[0]
+    visual_settings_body = plugin.split("private void ApplyVisualSettings()", 1)[
+        1
+    ].split("/// <summary>\n\t/// Applies a full visual preset profile.", 1)[0]
     require(
         "ApplyVisualPreset(" not in visual_settings_body,
         "Manual visual edits would be overwritten by reapplying the preset.",
@@ -585,19 +632,24 @@ def validate_source(root):
     require(
         "TrySetFromString(section, targetKey, value)" in plugin
         and "oldScale * oldScale / 9f" in plugin
-        and 'com.example.ultrakill.sandevistan.cfg' in plugin
+        and "com.example.ultrakill.sandevistan.cfg" in plugin
         and "HasExistingConfigValues(SandevistanConfig.FilePath)" in plugin,
         "Legacy config migration is missing or no longer converts the old scale.",
     )
     require(
-        "0.2f, 0f, 1f, visuals" in settings
-        and "0.15f, 0f, 1f, visuals" in settings,
+        "0.2f, 0f, 1f, visuals" in settings and "0.15f, 0f, 1f, visuals" in settings,
         "Thorn chromatic/screen-tear defaults do not match the BepInEx defaults.",
     )
 
-    enemy_afterimage = read_text(root / "source/UltrakillSandevistan/SandevistanEnemyAfterimage.cs")
-    config_menu = read_text(root / "source/UltrakillSandevistan/SandevistanConfigMenu.cs")
-    config_preview = read_text(root / "source/UltrakillSandevistan/SandevistanConfigPreview.cs")
+    enemy_afterimage = read_text(
+        root / "source/UltrakillSandevistan/SandevistanEnemyAfterimage.cs"
+    )
+    config_menu = read_text(
+        root / "source/UltrakillSandevistan/SandevistanConfigMenu.cs"
+    )
+    config_preview = read_text(
+        root / "source/UltrakillSandevistan/SandevistanConfigPreview.cs"
+    )
     require(
         plugin.count("Mathf.Clamp(_fadeDuration.Value, 0.08f, 2f)") >= 2
         and "Mathf.Clamp(_maxGhosts.Value, 1, 150)" in plugin
@@ -606,16 +658,19 @@ def validate_source(root):
         "Player afterimage lifetime or pool limits do not support the configured 2-second/150-snapshot maximum.",
     )
     require(
-        "case \"Trail.AfterimageLifetime\": min = 0.08f; max = 2f; return;" in config_menu
-        and 'AfterimageLifetime = Register("AfterimageLifetime", "Lifetime", "How long each afterimage remains visible.", 1.2f, 0.08f, 2f, trail);' in settings
-        and 'float lifetime = SandevistanConfig.Get("Trail", "AfterimageLifetime", 1.2f);' in config_preview,
+        'case "Trail.AfterimageLifetime": min = 0.08f; max = 2f; return;' in config_menu
+        and 'AfterimageLifetime = Register("AfterimageLifetime", "Lifetime", "How long each afterimage remains visible.", 1.2f, 0.08f, 2f, trail);'
+        in settings
+        and 'float lifetime = SandevistanConfig.Get("Trail", "AfterimageLifetime", 1.2f);'
+        in config_preview,
         "AfterimageLifetime UI, Thorn, or preview defaults are out of sync.",
     )
     require(
         "internal float Lifetime = 1.2f;" in enemy_afterimage
         and "internal int SnapshotCount = 96;" in enemy_afterimage
         and "snapshotsForLifetime" in enemy_afterimage
-        and "Mathf.Min(configuredSnapshots, snapshotsForLifetime), 4, 64" in enemy_afterimage,
+        and "Mathf.Min(configuredSnapshots, snapshotsForLifetime), 4, 64"
+        in enemy_afterimage,
         "Enemy afterimage snapshot pools are not bounded against the configured lifetime.",
     )
     require(

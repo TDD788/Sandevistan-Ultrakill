@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.3.0 -- 2026-12-25
+
+### Fixed
+- Coin redirect delay now transforms whatever delay expression precedes `Invoke` instead of matching a hard-coded `ldc.r4`, and preserves instruction labels/blocks when inserting the redirect call.
+- Player, weapon and platformer time transpilers also rewrite `CancelInvoke`/`CancelInvoke()` to clock-safe variants and handle `callvirt` time reads.
+- Hook-arm anti-HP fixed-delta reads are snapshotted before in-place instruction mutation so the vanilla reads are restored correctly.
+- Ridden rocket speed restore and enemy scope exit run as finalizers: state is restored even when the original method throws.
+- Enemy clock member detection uses `PatchProcessor.ReadMethodBody` with a cached member set instead of raw IL byte scanning.
+- Cyberpsychosis no longer drains energy, kills or locks out while the game is paused; a fallback drain starts if the audio device fails to begin playback.
+- Restoring `fixedDeltaTime` after an external write no longer corrupts an already-normal baseline value.
+- Player afterimage stutter is anchored to each ghost's captured origin instead of accumulating drift; ghosts pause with the game.
+- Screen glitch filter follows camera switches, is destroyed on scene change and shutdown, draws only on `Repaint`, and restores GL state in a `finally` block.
+- Designated-enemy glow materials are created once per enemy and reused across activation cycles (no more material re-cloning); they are destroyed cleanly.
+- Enemy waits, enemy boost updates and the ribbon pause while `timeScale` is zero; enemy waits are fixed-step aware.
+- Thorn-to-config sync parses with invariant culture and rejects NaN/Infinity values.
+- Additive scene loads re-patch player classes; scene changes clear input-lock state, ground state and velocity scaler.
+- Null guards for config menu/toggle key, slide-audio install, temporal-filter overlay collider and ribbon shader fallback; `SandevistanFx.Punch` guards division by zero.
+- Cyberpsychosis log reports the actual configured chance; trail color 4 description corrected.
+
+### Changed
+- Cached reflection lookups (external time getters, timestopper fields, enemy clock members, component fields, OptionsManager, shader property IDs) and a shared ribbon material reduce per-frame reflection and allocation overhead.
+- Quality 4 raises the afterimage budget; `AfterimageTrailMultiplier` now scales trail lifetime.
+- Version bumped to 3.3.0 across manifest, plugin, validator, and Thunderstore config.
+
 ## 3.2.2 -- 2026-12-24
 
 ### Fixed
