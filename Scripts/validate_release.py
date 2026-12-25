@@ -277,6 +277,12 @@ def validate_source(root):
     template_path = root / "source/UltrakillSandevistan" / TEMPLATE_NAME
 
     plugin = read_text(plugin_path)
+    for partial_path in sorted(
+        path
+        for path in plugin_path.parent.glob("SandevistanPlugin*.cs")
+        if path != plugin_path
+    ):
+        plugin += "\n" + read_text(partial_path)
     manifest = json.loads(read_text(manifest_path))
     project = read_text(project_path)
     ET.parse(project_path)
