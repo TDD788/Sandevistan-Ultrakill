@@ -24,10 +24,15 @@ internal sealed class ScreenGlitchFilter : MonoBehaviour
 
 	private void Awake()
 	{
-		Shader shader = Shader.Find("UI/Default") ?? Shader.Find("Sprites/Default");
+		Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
 		if (shader != null)
 		{
 			_material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+		}
+		else
+		{
+			Debug.LogWarning("Sandevistan screen glitch filter could not find a supported transparent shader.");
+			enabled = false;
 		}
 	}
 
@@ -73,27 +78,34 @@ internal sealed class ScreenGlitchFilter : MonoBehaviour
 		RenderTexture.active = destination;
 		_material.mainTexture = source;
 		GL.PushMatrix();
-		GL.LoadOrtho();
-		if (_material.SetPass(0))
+		try
 		{
-			GL.Begin(GL.QUADS);
-			if (_split > 0.001f)
+			GL.LoadOrtho();
+			if (_material.SetPass(0))
 			{
-				float offset = 0.016f * _split;
-				Quad(0f, 1f, offset, new Color(1f, 0.1f, 0.25f, 0.32f * _split));
-				Quad(0f, 1f, -offset, new Color(0.1f, 0.85f, 1f, 0.32f * _split));
+				GL.Begin(GL.QUADS);
+				if (_split > 0.001f)
+				{
+					float offset = 0.016f * _split;
+					Quad(0f, 1f, offset, new Color(1f, 0.1f, 0.25f, 0.32f * _split));
+					Quad(0f, 1f, -offset, new Color(0.1f, 0.85f, 1f, 0.32f * _split));
+				}
+				for (int i = 0; i < _slices; i++)
+				{
+					Color tint = i % 4 == 0 ? new Color(1f, 0.3f, 0.7f, 1f)
+						: i % 4 == 2 ? new Color(0.4f, 1f, 1f, 1f)
+						: Color.white;
+					Quad(_sliceY[i], _sliceHeight[i], _sliceShift[i], tint);
+				}
+				GL.End();
 			}
-			for (int i = 0; i < _slices; i++)
-			{
-				Color tint = i % 4 == 0 ? new Color(1f, 0.3f, 0.7f, 1f)
-					: i % 4 == 2 ? new Color(0.4f, 1f, 1f, 1f)
-					: Color.white;
-				Quad(_sliceY[i], _sliceHeight[i], _sliceShift[i], tint);
-			}
-			GL.End();
 		}
-		GL.PopMatrix();
-		RenderTexture.active = previous;
+		finally
+		{
+			GL.PopMatrix();
+			RenderTexture.active = previous;
+			_material.mainTexture = null;
+		}
 	}
 
 	// A full-width strip of the frame, drawn shifted sideways by `shift`.

@@ -40,11 +40,13 @@ internal sealed class SandevistanV2Loader
 					return null;
 				}
 				GameObject result = type.GetProperty("Result", Public).GetValue(_handle, null) as GameObject;
+				object finishedHandle = _handle;
 				_handle = null;
 				if (result != null)
 				{
 					return result;
 				}
+				TryReleaseHandle(addressables, finishedHandle);
 			}
 			if (_candidates == null)
 			{
@@ -68,10 +70,46 @@ internal sealed class SandevistanV2Loader
 		}
 		catch (Exception exception)
 		{
-			_handle = null;
+			if (_handle != null)
+			{
+				Type addressables = Type.GetType("UnityEngine.AddressableAssets.Addressables, Unity.Addressables");
+				if (addressables != null)
+				{
+					TryReleaseHandle(addressables, _handle);
+				}
+				_handle = null;
+			}
 			SandevistanPlugin.LogDebug("V2 Addressables load failed: " + exception.Message);
 		}
 		return null;
+	}
+
+	private static void TryReleaseHandle(Type addressables, object handle)
+	{
+		try
+		{
+			foreach (MethodInfo method in addressables.GetMethods(Public))
+			{
+				ParameterInfo[] parameters = method.GetParameters();
+				if (method.Name == "Release" && !method.IsGenericMethodDefinition &&
+					parameters.Length == 1 && parameters[0].ParameterType.IsAssignableFrom(handle.GetType()))
+				{
+					method.Invoke(null, new[] { handle });
+					return;
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static string GetFileNameSafe(string path)
+	{
+		int slash = path.LastIndexOf('/');
+		int backslash = path.LastIndexOf('\\');
+		int sep = slash > backslash ? slash : backslash;
+		return sep >= 0 ? path.Substring(sep + 1) : path;
 	}
 
 	// Null while the catalogue is not ready yet, so that a later call searches again.
@@ -85,14 +123,23 @@ internal sealed class SandevistanV2Loader
 			return null;
 		}
 		List<string> found = new List<string>();
+		HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		bool any = false;
 		foreach (object locator in locators)
 		{
-			foreach (object key in (IEnumerable)keys.GetValue(locator, null))
+			if (locator == null)
+			{
+				continue;
+			}
+			if (!(keys.GetValue(locator, null) is IEnumerable keyEnumerable))
+			{
+				continue;
+			}
+			foreach (object key in keyEnumerable)
 			{
 				any = true;
 				if (key is string path && path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) &&
-					Path.GetFileName(path).StartsWith("V2", StringComparison.OrdinalIgnoreCase) && !found.Contains(path))
+					GetFileNameSafe(path).StartsWith("V2", StringComparison.OrdinalIgnoreCase) && seen.Add(path))
 				{
 					found.Add(path);
 				}
@@ -111,6 +158,9 @@ internal sealed class SandevistanV2Loader
 	private static int Score(string path)
 	{
 		bool enemy = path.IndexOf("Enem", StringComparison.OrdinalIgnoreCase) >= 0;
-		return (enemy ? 0 : 1000) + Path.GetFileNameWithoutExtension(path).Length;
+		string name = GetFileNameSafe(path);
+		int dot = name.LastIndexOf('.');
+		int nameLength = dot >= 0 ? dot : name.Length;
+		return (enemy ? 0 : 1000) + nameLength;
 	}
 }

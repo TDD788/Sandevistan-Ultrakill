@@ -14,7 +14,29 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 	private Color _tint = new Color(0.2f, 0.98f, 1f, 1f);
 
 	private const int TexSize = 256;
+	private static readonly int ColorPropertyId = Shader.PropertyToID("_Color");
 	private Color32[] _pixels;
+	private uint _rngState = 0x9E3779B9u;
+
+	private uint NextUInt()
+	{
+		uint x = _rngState;
+		x ^= x << 13;
+		x ^= x >> 17;
+		x ^= x << 5;
+		_rngState = x;
+		return x;
+	}
+
+	private float NextFloat() => (NextUInt() & 0x00FFFFFFu) / 16777216f;
+
+	private int NextRange(int minInclusive, int maxExclusive)
+	{
+		int span = maxExclusive - minInclusive;
+		return span <= 0 ? minInclusive : minInclusive + (int)(NextUInt() % (uint)span);
+	}
+
+	private float NextRange(float min, float max) => min + NextFloat() * (max - min);
 
 	private void Awake()
 	{
@@ -49,7 +71,11 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		_overlay.layer = FindCameraLayer(_camera);
 		_overlay.transform.SetParent(_camera.transform, false);
 		_overlay.transform.localRotation = Quaternion.identity;
-		_overlay.GetComponent<Collider>().enabled = false;
+		Collider overlayCollider = _overlay.GetComponent<Collider>();
+		if (overlayCollider != null)
+		{
+			Destroy(overlayCollider);
+		}
 		_renderer = _overlay.GetComponent<MeshRenderer>();
 		_renderer.sharedMaterial = _material;
 		_renderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -91,12 +117,12 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		float height = 2f * distance * Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
 		Vector3 basePos = Vector3.forward * distance;
 
-		if (Time.unscaledTime >= _nextStepTime)
+		if (Time.timeScale > 0.0001f && Time.unscaledTime >= _nextStepTime)
 		{
 			_nextStepTime = Time.unscaledTime + GlitchStep;
 			GenerateTexture(intensity);
-			_jitter = new Vector2(Random.Range(-1f, 1f), Random.Range(-1f, 1f));
-			_flicker = Random.value < intensity * 0.25f ? Random.Range(0.6f, 1.2f) : 1f;
+			_jitter = new Vector2(NextRange(-1f, 1f), NextRange(-1f, 1f));
+			_flicker = NextFloat() < intensity * 0.25f ? NextRange(0.6f, 1.2f) : 1f;
 		}
 
 		// Sacudida analógica + tracking VHS vertical.
@@ -113,7 +139,7 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		float alpha = Mathf.Clamp01(intensity * pulse * _flicker);
 		// Mostly white so the pink and cyan blocks keep their own colors.
 		Color tint = Color.Lerp(Color.white, Color.Lerp(new Color(1f, 0.15f, 0.35f, 1f), _tint, _breath), 0.25f);
-		_material.SetColor("_Color", new Color(tint.r, tint.g, tint.b, alpha));
+		_material.SetColor(ColorPropertyId, new Color(tint.r, tint.g, tint.b, alpha));
 		_material.mainTextureOffset = new Vector2(
 			Mathf.Abs(_jitter.x) * 0.05f * intensity,
 			Time.unscaledTime * 0.05f % 1f);
@@ -122,10 +148,7 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 	private void GenerateTexture(float intensity)
 	{
 		// Fondo transparente.
-		for (int i = 0; i < _pixels.Length; i++)
-		{
-			_pixels[i] = new Color32(0, 0, 0, 0);
-		}
+		System.Array.Clear(_pixels, 0, _pixels.Length);
 
 		// Scanlines suaves.
 		for (int y = 0; y < TexSize; y++)
@@ -144,24 +167,28 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		int blockCount = Mathf.RoundToInt(intensity * 14f);
 		for (int b = 0; b < blockCount; b++)
 		{
-			int bw = Random.Range(40, TexSize);
-			int bh = Random.Range(2, 12);
-			int bx = Random.Range(0, TexSize - bw);
-			int by = Random.Range(0, TexSize - bh);
-			Color32 c = Random.value < 0.5f
+			int bw = NextRange(40, TexSize);
+			int bh = NextRange(2, 12);
+			int bx = NextRange(0, TexSize - bw);
+			int by = NextRange(0, TexSize - bh);
+			Color32 c = NextFloat() < 0.5f
 				? new Color32(255, 40, 120, 180)
 				: Color32.Lerp(new Color32(255, 20, 40, 180), new Color32(40, 220, 255, 180), _breath);
-			if (Random.value < 0.3f)
+			if (NextFloat() < 0.3f)
 			{
 				c = new Color32(255, 255, 255, 200);
 			}
 			for (int y = by; y < by + bh && y < TexSize; y++)
 			{
-				int rowOffset = Random.Range(-8, 9);
-				for (int x = 0; x < bw && x + rowOffset < TexSize; x++)
+				int rowOffset = NextRange(-8, 9);
+				int rowStart = y * TexSize;
+				for (int x = 0; x < bw; x++)
 				{
-					int idx = y * TexSize + Mathf.Clamp(x + rowOffset, 0, TexSize - 1);
-					_pixels[idx] = c;
+					int targetX = bx + x + rowOffset;
+					if ((uint)targetX < (uint)TexSize)
+					{
+						_pixels[rowStart + targetX] = c;
+					}
 				}
 			}
 		}
@@ -170,9 +197,9 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 		int chromaCount = Mathf.RoundToInt(intensity * 600f);
 		for (int i = 0; i < chromaCount; i++)
 		{
-			int x = Random.Range(0, TexSize);
-			int y = Random.Range(0, TexSize);
-			_pixels[y * TexSize + x] = Random.value < 0.5f
+			int x = NextRange(0, TexSize);
+			int y = NextRange(0, TexSize);
+			_pixels[y * TexSize + x] = NextFloat() < 0.5f
 				? new Color32(255, 0, 80, 160)
 				: Color32.Lerp(new Color32(255, 40, 160, 160), new Color32(0, 200, 255, 160), _breath);
 		}
@@ -217,11 +244,6 @@ internal sealed class GlitchCameraFilter : MonoBehaviour
 
 	private static int FindCameraLayer(Camera camera)
 	{
-		int layer = camera.gameObject.layer;
-		if ((camera.cullingMask & (1 << layer)) != 0)
-		{
-			return layer;
-		}
-		return 0;
+		return TemporalCameraFilter.FindCameraLayer(camera);
 	}
 }

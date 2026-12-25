@@ -28,6 +28,31 @@ internal sealed class SandevistanCyberFx
 	private float _beatPhase;
 	private float _nextSpasm;
 	private float _spasmEnd;
+	private int _cachedMemoryTick = -1;
+	private readonly string[] _cachedLeftCols = new string[14];
+	private readonly string[] _cachedRightCols = new string[14];
+	private readonly float[] _cachedColAlpha = new float[14];
+	private int _cachedTimerSeconds = -1;
+	private string _cachedTimerText = "FLATLINE IN 00:00";
+	private int _cachedTitleTick = -1;
+	private float _cachedTitleAmount = -1f;
+	private string _cachedTitleText = "CYBERPSYCHOSIS";
+
+	private static uint HashStep(ref uint state)
+	{
+		state ^= state << 13;
+		state ^= state >> 17;
+		state ^= state << 5;
+		return state;
+	}
+
+	private static float HashFloat(ref uint state) => (HashStep(ref state) & 0x00FFFFFFu) / 16777216f;
+
+	private static int HashRange(ref uint state, int minInclusive, int maxExclusive)
+	{
+		int span = maxExclusive - minInclusive;
+		return span <= 0 ? minInclusive : minInclusive + (int)(HashStep(ref state) % (uint)span);
+	}
 
 	/// <summary>Heartbeat envelope (double thump), 0 to 1.</summary>
 	internal float Heartbeat { get; private set; }
@@ -43,6 +68,8 @@ internal sealed class SandevistanCyberFx
 		{
 			Heartbeat = 0f;
 			Spasm = 0f;
+			_beatPhase = 0f;
+			_spasmEnd = 0f;
 			_nextSpasm = now + 2f;
 			return;
 		}
@@ -104,52 +131,74 @@ internal sealed class SandevistanCyberFx
 		GUI.DrawTexture(new Rect(0f, 0f, width, height), _vignette);
 
 		// Glitch bars, re-seeded 14 times per second so they hold long enough to read.
-		System.Random random = new System.Random((int)(Time.unscaledTime * 14f));
+		uint barState = (uint)((int)(Time.unscaledTime * 14f) * 747796405 + 2891336453);
 		int bars = Mathf.RoundToInt(amount * (3f + 8f * progress + 14f * Spasm));
 		for (int i = 0; i < bars; i++)
 		{
-			float barWidth = width * (0.04f + 0.3f * (float)random.NextDouble());
-			float x = (float)random.NextDouble() * (width - barWidth);
-			float y = (float)random.NextDouble() * height;
-			float barHeight = 1f + 9f * (float)random.NextDouble();
+			float barWidth = width * (0.04f + 0.3f * HashFloat(ref barState));
+			float x = HashFloat(ref barState) * (width - barWidth);
+			float y = HashFloat(ref barState) * height;
+			float barHeight = 1f + 9f * HashFloat(ref barState);
 			Color color = i % 3 == 0 ? new Color(1f, 0.05f, 0.3f) : i % 3 == 1 ? new Color(0f, 0.95f, 1f) : new Color(1f, 0.93f, 0.1f);
 			color.a = amount * 0.55f;
 			GUI.color = color;
 			GUI.DrawTexture(new Rect(x, y, barWidth, barHeight), Texture2D.whiteTexture);
 		}
 
-		// Corrupted memory columns down both sides.
+		// Corrupted memory columns down both sides (cached per tick).
 		int tick = (int)(Time.unscaledTime * 8f);
+		if (tick != _cachedMemoryTick)
+		{
+			_cachedMemoryTick = tick;
+			for (int row = 0; row < 14; row++)
+			{
+				uint colState = (uint)((tick + row * 977) * 747796405 + 1);
+				_cachedLeftCols[row] = "0x" + HashRange(ref colState, 0x1000, 0xFFFF).ToString("X4") + " " + HashRange(ref colState, 0x10, 0xFF).ToString("X2");
+				_cachedColAlpha[row] = 0.25f + 0.5f * HashFloat(ref colState);
+				_cachedRightCols[row] = HashRange(ref colState, 0x100000, 0xFFFFFF).ToString("X6");
+			}
+		}
 		for (int row = 0; row < 14; row++)
 		{
-			System.Random data = new System.Random(tick + row * 977);
-			string left = "0x" + data.Next(0x1000, 0xFFFF).ToString("X4") + " " + data.Next(0x10, 0xFF).ToString("X2");
-			Color color = new Color(1f, 0.2f, 0.35f, amount * (0.25f + 0.5f * (float)data.NextDouble()));
-			Label(new Rect(14f, height * 0.25f + row * 15f, 120f, 15f), left, _small, color);
-			Label(new Rect(width - 90f, height * 0.25f + row * 15f, 80f, 15f), data.Next(0x100000, 0xFFFFFF).ToString("X6"), _small, color);
+			Color color = new Color(1f, 0.2f, 0.35f, amount * _cachedColAlpha[row]);
+			Label(new Rect(14f, height * 0.25f + row * 15f, 120f, 15f), _cachedLeftCols[row], _small, color);
+			Label(new Rect(width - 90f, height * 0.25f + row * 15f, 80f, 15f), _cachedRightCols[row], _small, color);
 		}
 
-		// Title with RGB split that shakes harder with each heartbeat.
+		// Title with RGB split that shakes harder with each heartbeat (corrupted once per tick).
 		float split = 2f + 7f * Heartbeat + 16f * Spasm;
 		float shake = (2f * progress + 9f * Spasm) * amount;
 		float dx = ((float)_visual.NextDouble() - 0.5f) * shake;
 		float dy = ((float)_visual.NextDouble() - 0.5f) * shake;
 		Rect title = new Rect(dx, height * 0.08f + dy, width, 46f);
-		Label(new Rect(title.x - split, title.y, title.width, title.height), Corrupt("CYBERPSYCHOSIS", Spasm * 0.5f), _big, new Color(1f, 0f, 0.3f, amount * 0.75f));
-		Label(new Rect(title.x + split, title.y, title.width, title.height), Corrupt("CYBERPSYCHOSIS", Spasm * 0.5f), _big, new Color(0f, 0.9f, 1f, amount * 0.75f));
-		Label(title, Corrupt("CYBERPSYCHOSIS", Spasm * 0.5f), _big, new Color(1f, 0.93f, 0.15f, amount));
+		int titleTick = (int)(Time.unscaledTime * 12f);
+		float titleAmount = Spasm * 0.5f;
+		if (titleTick != _cachedTitleTick || Mathf.Abs(titleAmount - _cachedTitleAmount) > 0.05f)
+		{
+			_cachedTitleTick = titleTick;
+			_cachedTitleAmount = titleAmount;
+			_cachedTitleText = Corrupt("CYBERPSYCHOSIS", titleAmount);
+		}
+		Label(new Rect(title.x - split, title.y, title.width, title.height), _cachedTitleText, _big, new Color(1f, 0f, 0.3f, amount * 0.75f));
+		Label(new Rect(title.x + split, title.y, title.width, title.height), _cachedTitleText, _big, new Color(0f, 0.9f, 1f, amount * 0.75f));
+		Label(title, _cachedTitleText, _big, new Color(1f, 0.93f, 0.15f, amount));
 
 		int seconds = Mathf.CeilToInt(Mathf.Max(0f, remaining));
-		Label(new Rect(0f, title.y + 44f, width, 20f), "FLATLINE IN " + (seconds / 60).ToString("00") + ":" + (seconds % 60).ToString("00"), _small, new Color(1f, 1f, 1f, amount * 0.9f));
+		if (seconds != _cachedTimerSeconds)
+		{
+			_cachedTimerSeconds = seconds;
+			_cachedTimerText = "FLATLINE IN " + (seconds / 60).ToString("00") + ":" + (seconds % 60).ToString("00");
+		}
+		Label(new Rect(0f, title.y + 44f, width, 20f), _cachedTimerText, _small, new Color(1f, 1f, 1f, amount * 0.9f));
 
 		// Intrusive messages that pop up in random places during a spasm.
 		if (Spasm > 0f)
 		{
-			System.Random message = new System.Random((int)(_spasmEnd * 100f));
+			uint msgState = (uint)((int)(_spasmEnd * 100f) * 747796405 + 1013904223);
 			for (int i = 0; i < 3; i++)
 			{
-				Rect rect = new Rect((float)message.NextDouble() * width * 0.65f, height * (0.25f + 0.55f * (float)message.NextDouble()), width * 0.35f, 40f);
-				string text = Corrupt(Warnings[message.Next(Warnings.Length)], 0.12f);
+				Rect rect = new Rect(HashFloat(ref msgState) * width * 0.65f, height * (0.25f + 0.55f * HashFloat(ref msgState)), width * 0.35f, 40f);
+				string text = Corrupt(Warnings[HashRange(ref msgState, 0, Warnings.Length)], 0.12f);
 				Label(new Rect(rect.x + split * 0.5f, rect.y, rect.width, rect.height), text, _big, new Color(0f, 0.9f, 1f, amount * Spasm * 0.6f));
 				Label(rect, text, _big, new Color(1f, 0.1f, 0.3f, amount * Spasm));
 			}
@@ -162,17 +211,17 @@ internal sealed class SandevistanCyberFx
 	/// <summary>Swaps some characters for noise; re-rolled 12 times per second.</summary>
 	internal static string Corrupt(string text, float amount)
 	{
-		if (amount <= 0.01f)
+		if (string.IsNullOrEmpty(text) || amount <= 0.01f)
 		{
 			return text;
 		}
-		System.Random random = new System.Random((int)(Time.unscaledTime * 12f) + text.Length * 31);
+		uint state = (uint)(((int)(Time.unscaledTime * 12f) + text.Length * 31) * 747796405 + 2891336453);
 		char[] characters = text.ToCharArray();
 		for (int i = 0; i < characters.Length; i++)
 		{
-			if (characters[i] != ' ' && random.NextDouble() < amount)
+			if (characters[i] != ' ' && HashFloat(ref state) < amount)
 			{
-				characters[i] = Glyphs[random.Next(Glyphs.Length)];
+				characters[i] = Glyphs[HashRange(ref state, 0, Glyphs.Length)];
 			}
 		}
 		return new string(characters);

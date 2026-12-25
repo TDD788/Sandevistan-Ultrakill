@@ -17,6 +17,10 @@ internal static class SlideAudioCleanupPatch
 
     internal static void Install(Harmony harmony, System.Type movementType)
     {
+        if (harmony == null || movementType == null)
+        {
+            return;
+        }
         MethodInfo stopSlide = AccessTools.Method(movementType, "StopSlide");
         if (stopSlide == null)
         {

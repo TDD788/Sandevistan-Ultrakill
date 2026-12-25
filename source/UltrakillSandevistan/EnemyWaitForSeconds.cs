@@ -22,9 +22,13 @@ internal sealed class EnemyWaitForSeconds : CustomYieldInstruction
     {
         get
         {
+            if (Time.timeScale <= 0.0001f)
+            {
+                return true;
+            }
             float delta = _boost != null && SandevistanPlugin.IsActive
-                ? Time.unscaledDeltaTime * _boost.Rate
-                : Time.deltaTime;
+                ? (Time.inFixedTimeStep ? Time.fixedUnscaledDeltaTime : Time.unscaledDeltaTime) * _boost.Rate
+                : (Time.inFixedTimeStep ? Time.fixedDeltaTime : Time.deltaTime);
             _remaining -= Mathf.Max(0f, delta);
             return _remaining > 0f;
         }

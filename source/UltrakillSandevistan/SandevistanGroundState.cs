@@ -22,7 +22,7 @@ internal static class SandevistanGroundState
     private static FieldInfo _groundCheckField;
     private static PropertyInfo _onGroundProperty;
     private static PropertyInfo _heavyFallProperty;
-    private static object _groundCheckComponent;
+    private static Component _groundCheckComponent;
     private static FieldInfo _jumpCooldownField;
     private static FieldInfo _jumpingField;
     private static FieldInfo _fallingField;
@@ -59,14 +59,43 @@ internal static class SandevistanGroundState
         _jumpingStartedAt = Time.unscaledTime;
     }
 
+    internal static void Clear()
+    {
+        _root = null;
+        _body = null;
+        _movement = null;
+        _collider = null;
+        _groundCheckField = null;
+        _onGroundProperty = null;
+        _heavyFallProperty = null;
+        _groundCheckComponent = null;
+        IsGrounded = false;
+        GroundDistance = -1f;
+        GroundHitName = "none";
+        GameOnGround = false;
+        _jumpGraceUntil = 0f;
+        _jumpCooldownStartedAt = 0f;
+        _jumpingStartedAt = 0f;
+        _lastJumpCooldown = false;
+        _lastJumping = false;
+    }
+
     internal static void Bind(Component movement, Rigidbody body)
     {
-        _root = movement != null ? movement.transform : null;
+        Transform nextRoot = movement != null ? movement.transform : null;
+        NewMovement nextMovement = movement as NewMovement;
+        if (_root == nextRoot && _body == body && _movement == nextMovement && _root != null)
+        {
+            return;
+        }
+        _root = nextRoot;
         _body = body;
-        _movement = movement as NewMovement;
+        _movement = nextMovement;
         _collider = _root != null ? _root.GetComponent<Collider>() : null;
         _groundCheckField = null;
         _onGroundProperty = null;
+        _heavyFallProperty = null;
+        _groundCheckComponent = null;
         IsGrounded = false;
         GroundDistance = -1f;
         GroundHitName = "none";
@@ -102,7 +131,7 @@ internal static class SandevistanGroundState
 
         RaycastHit hit;
         bool found = Physics.SphereCast(
-            origin, radius, Vector3.down, out hit, ProbeDistance, ~0, QueryTriggerInteraction.Ignore);
+            origin, radius, Vector3.down, out hit, ProbeDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
         if (found && !IsOwnCollider(hit.collider))
         {
@@ -176,9 +205,14 @@ internal static class SandevistanGroundState
     /// Sandevistan is active. Only promotes "airborne" to "grounded" when the
     /// probe actually touches geometry and the player is not moving up.
     /// </summary>
-    public static void OnGroundPostfix(ref bool __result)
+    public static void OnGroundPostfix(GroundCheckGroup __instance, ref bool __result)
     {
         if (__result || !SandevistanPlugin.IsActive)
+        {
+            return;
+        }
+        if (__instance == null || _root == null ||
+            (__instance.transform != _root && !__instance.transform.IsChildOf(_root)))
         {
             return;
         }
@@ -203,7 +237,7 @@ internal static class SandevistanGroundState
     /// </summary>
     internal static void TickPlayerTimers()
     {
-        if (!SandevistanPlugin.IsActive || _movement == null)
+        if (!SandevistanPlugin.IsActive || _movement == null || Time.timeScale <= 0.0001f)
         {
             return;
         }
@@ -225,6 +259,10 @@ internal static class SandevistanGroundState
             if (cooldown && !_lastJumpCooldown)
             {
                 _jumpCooldownStartedAt = Time.unscaledTime;
+            }
+            if (jumping && !_lastJumping)
+            {
+                _jumpingStartedAt = Time.unscaledTime;
             }
 
             if (cooldown && Time.unscaledTime - _jumpCooldownStartedAt >= JumpCooldownPlayerSeconds)
@@ -371,18 +409,18 @@ internal static class SandevistanGroundState
             }
 
             object groundCheck = _groundCheckField?.GetValue(_movement);
-            _groundCheckComponent = groundCheck;
-            if (groundCheck == null)
+            _groundCheckComponent = groundCheck as Component;
+            if (_groundCheckComponent == null)
             {
                 return false;
             }
 
             if (_onGroundProperty == null)
             {
-                _onGroundProperty = AccessTools.Property(groundCheck.GetType(), "onGround");
+                _onGroundProperty = AccessTools.Property(_groundCheckComponent.GetType(), "onGround");
             }
 
-            return _onGroundProperty != null && (bool)_onGroundProperty.GetValue(groundCheck, null);
+            return _onGroundProperty != null && (bool)_onGroundProperty.GetValue(_groundCheckComponent, null);
         }
         catch (Exception)
         {

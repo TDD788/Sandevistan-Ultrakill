@@ -27,6 +27,8 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         "defaultSpeed", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly Dictionary<Type, FieldInfo[]> TimeSinceFields =
         new Dictionary<Type, FieldInfo[]>();
+    private static readonly Dictionary<Type, FieldInfo[]> ComponentFieldsCache =
+        new Dictionary<Type, FieldInfo[]>();
 
     private NavMeshAgent _agent;
     private Animator _animator;
@@ -40,7 +42,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private float _baseDefaultSpeed;
     private bool _hasDefaultSpeed;
     private bool _captured;
-    private bool _visualApplied;
+    private bool _pendingDestroy;
     private float _lastAppliedAgentSpeed;
     private float _lastAppliedAgentAngularSpeed;
     private float _lastAppliedAgentAcceleration;
@@ -49,15 +51,6 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private SandevistanRibbon _projectileTrail;
     private float _time;
     private float _nextDiagnosticAt;
-
-    private sealed class RendererVisualState
-    {
-        internal Renderer Renderer;
-        internal Material[] OriginalMaterials;
-        internal Material[] BoostedMaterials;
-    }
-
-    private readonly List<RendererVisualState> _rendererVisuals = new List<RendererVisualState>();
 
     internal float Rate
     {
@@ -106,7 +99,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             _baseAngularSpeed = _agent.angularSpeed;
             _baseAcceleration = _agent.acceleration;
         }
-        _animator = GetComponentInChildren<Animator>();
+        _animator = GetComponentInChildren<Animator>(true);
         if (_animator != null)
         {
             _baseAnimatorSpeed = _animator.speed;
@@ -127,7 +120,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     private void Update()
     {
-        if (!_captured)
+        if (!_captured || Time.timeScale <= 0.0001f)
         {
             return;
         }
@@ -251,7 +244,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     private void Restore()
     {
-        if (!_captured)
+        if (!_captured || Time.timeScale <= 0.0001f)
         {
             return;
         }
@@ -283,7 +276,12 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     // desactivado (sin esto los enemigos sandevistados se quedan quietos).
     internal void Reactivate()
     {
+        if (_pendingDestroy)
+        {
+            return;
+        }
         _captured = true;
+        _time = Time.time;
         float factor = Factor;
         if (_agent != null)
         {
@@ -299,96 +297,25 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             _animator.speed = _baseAnimatorSpeed * factor;
             _lastAppliedAnimatorSpeed = _animator.speed;
         }
-        if (!_visualApplied)
-        {
-            ApplyVisualMarker();
-        }
+        ApplyVisualMarker();
     }
 
     private void ApplyVisualMarker()
     {
-        if (_visualApplied)
+        // Only enemies carrying a persistent SandevistanEnemyDesignation own
+        // cloned glow materials. They are created ONCE per enemy, reused across
+        // Sandevistan on/off cycles (preventing _SandevistanEnemy_SandevistanEnemy
+        // re-cloning), and destroyed cleanly in SandevistanEnemyDesignation.OnDestroy.
+        if (_enemy == null)
         {
             return;
         }
-        Color temporalColor = new Color(0.06f, 0.85f, 1f, 1f);
-        foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
-        {
-            if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer))
-            {
-                continue;
-            }
-            Material[] originalMaterials = renderer.sharedMaterials;
-            Material[] boostedMaterials = new Material[originalMaterials.Length];
-            for (int i = 0; i < originalMaterials.Length; i++)
-            {
-                Material source = originalMaterials[i];
-                if (source == null)
-                {
-                    continue;
-                }
-                Material boosted = new Material(source)
-                {
-                    name = source.name + "_SandevistanEnemy",
-                    hideFlags = HideFlags.HideAndDontSave
-                };
-                if (boosted.HasProperty("_Color"))
-                {
-                    boosted.SetColor("_Color", temporalColor);
-                }
-                if (boosted.HasProperty("_BaseColor"))
-                {
-                    boosted.SetColor("_BaseColor", temporalColor);
-                }
-                if (boosted.HasProperty("_EmissionColor"))
-                {
-                    boosted.SetColor("_EmissionColor", temporalColor * 1.8f);
-                    boosted.EnableKeyword("_EMISSION");
-                }
-                boostedMaterials[i] = boosted;
-            }
-            _rendererVisuals.Add(new RendererVisualState
-            {
-                Renderer = renderer,
-                OriginalMaterials = originalMaterials,
-                BoostedMaterials = boostedMaterials
-            });
-            renderer.sharedMaterials = boostedMaterials;
-        }
-        _visualApplied = true;
-    }
-
-    private void RestoreVisualMarker()
-    {
-        if (!_visualApplied)
+        SandevistanEnemyDesignation designation = GetComponent<SandevistanEnemyDesignation>();
+        if (designation == null)
         {
             return;
         }
-        foreach (RendererVisualState state in _rendererVisuals)
-        {
-            if (state.Renderer != null)
-            {
-                Material[] currentMaterials = state.Renderer.sharedMaterials;
-                for (int i = 0; i < currentMaterials.Length; i++)
-                {
-                    if (i < state.BoostedMaterials.Length && i < state.OriginalMaterials.Length &&
-                        currentMaterials[i] == state.BoostedMaterials[i])
-                    {
-                        currentMaterials[i] = state.OriginalMaterials[i];
-                    }
-                }
-                state.Renderer.sharedMaterials = currentMaterials;
-            }
-            foreach (Material material in state.BoostedMaterials)
-            {
-                if (material != null)
-                {
-                    Destroy(material);
-                }
-            }
-        }
-        _rendererVisuals.Clear();
-        _visualApplied = false;
+        designation.ApplyPersistentGlow();
     }
 
     private void RebaseTimeSinceFields()
@@ -436,6 +363,29 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         return result;
     }
 
+    private static FieldInfo[] GetComponentFields(Type type)
+    {
+        if (ComponentFieldsCache.TryGetValue(type, out FieldInfo[] cached))
+        {
+            return cached;
+        }
+        List<FieldInfo> fields = new List<FieldInfo>();
+        for (Type current = type; current != null; current = current.BaseType)
+        {
+            foreach (FieldInfo field in current.GetFields(
+                BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (!field.IsStatic && typeof(Component).IsAssignableFrom(field.FieldType))
+                {
+                    fields.Add(field);
+                }
+            }
+        }
+        FieldInfo[] result = fields.ToArray();
+        ComponentFieldsCache[type] = result;
+        return result;
+    }
+
     internal static SandevistanEnemyBoost BoostForExecutionInstance(object instance)
     {
         if (instance == null || !SandevistanPlugin.IsActive)
@@ -446,31 +396,24 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             return directComponent.GetComponentInParent<SandevistanEnemyBoost>();
         }
-        for (Type current = instance.GetType(); current != null; current = current.BaseType)
+        FieldInfo[] fields = GetComponentFields(instance.GetType());
+        for (int i = 0; i < fields.Length; i++)
         {
-            foreach (FieldInfo field in current.GetFields(
-                BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            object value;
+            try
             {
-                if (field.IsStatic)
+                value = fields[i].GetValue(instance);
+            }
+            catch (System.Exception)
+            {
+                continue;
+            }
+            if (value is Component owner && owner != null)
+            {
+                SandevistanEnemyBoost boost = owner.GetComponentInParent<SandevistanEnemyBoost>();
+                if (boost != null)
                 {
-                    continue;
-                }
-                object value;
-                try
-                {
-                    value = field.GetValue(instance);
-                }
-                catch (System.Exception)
-                {
-                    continue;
-                }
-                if (value is Component owner && owner != null)
-                {
-                    SandevistanEnemyBoost boost = owner.GetComponentInParent<SandevistanEnemyBoost>();
-                    if (boost != null)
-                    {
-                        return boost;
-                    }
+                    return boost;
                 }
             }
         }
@@ -541,10 +484,8 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             return;
         }
         SandevistanEnemyBoost existing = enemy.GetComponent<SandevistanEnemyBoost>();
-        if (existing != null)
+        if (existing != null && !existing._pendingDestroy)
         {
-            // El enemigo ya fue sandevistado antes: re-capturar su movimiento
-            // para que no se quede quieto al reactivar el Sandevistan.
             existing.Reactivate();
             return;
         }
@@ -555,13 +496,16 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         }
 
         SandevistanEnemyBoost boost = enemy.gameObject.AddComponent<SandevistanEnemyBoost>();
-        SandevistanPlugin.LogDebug("Enemy Sandevistan: " + enemy.name +
-            " factor=" + boost.Factor.ToString("0.00") +
-            " agent=" + (boost._agent != null) +
-            " animator=" + (boost._animator != null) +
-            " rigidbodies=" + enemy.GetComponentsInChildren<Rigidbody>(true).Length +
-            " markedRenderers=" + boost._rendererVisuals.Count +
-            " persistentSpawnDesignation=True");
+        if (SandevistanPlugin.DebugLogging)
+        {
+            SandevistanPlugin.LogDebug("Enemy Sandevistan: " + enemy.name +
+                " factor=" + boost.Factor.ToString("0.00") +
+                " agent=" + (boost._agent != null) +
+                " animator=" + (boost._animator != null) +
+                " rigidbodies=" + enemy.GetComponentsInChildren<Rigidbody>(true).Length +
+                " markedRenderers=" + designation.OwnedMaterialCount +
+                " persistentSpawnDesignation=True");
+        }
         SandevistanPlugin.LogInfo("Sandevistan: designated enemy activates Sandevistan -> " + enemy.name);
     }
 
@@ -581,9 +525,11 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     {
         SandevistanEnemyBoost nearest = null;
         float nearestDistance = maxDistance * maxDistance;
-        foreach (SandevistanEnemyBoost boost in Active)
+        for (int i = 0; i < Active.Count; i++)
         {
-            if (boost == null || boost.GetComponent<Enemy>() == null)
+            SandevistanEnemyBoost boost = Active[i];
+            if (boost == null || boost._pendingDestroy || boost._enemy == null ||
+                boost._enemy.health <= 0f || !boost.gameObject.activeInHierarchy)
             {
                 continue;
             }
@@ -605,6 +551,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             SandevistanEnemyBoost boost = Active[i];
             if (boost != null)
             {
+                boost._pendingDestroy = true;
                 boost.Restore();
                 Destroy(boost);
             }
@@ -619,8 +566,89 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 /// <summary>
 /// Persistent per-enemy spawn decision. This component is deliberately not
 /// removed by SandevistanEnemyBoost.ClearAll(), so activations never reroll it.
+/// It also owns the persistent glow materials so they are cloned once and
+/// destroyed cleanly when the enemy GameObject is destroyed.
 /// </summary>
 internal sealed class SandevistanEnemyDesignation : MonoBehaviour
 {
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
     internal bool IsSandevistan;
+    private bool _glowApplied;
+    private readonly List<Material> _ownedMaterials = new List<Material>();
+    private readonly Dictionary<Material, Material> _clonedBySource = new Dictionary<Material, Material>();
+
+    internal int OwnedMaterialCount => _ownedMaterials.Count;
+
+    internal void ApplyPersistentGlow()
+    {
+        if (_glowApplied)
+        {
+            return;
+        }
+        Color temporalColor = new Color(0.06f, 0.85f, 1f, 1f);
+        foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
+        {
+            if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer))
+            {
+                continue;
+            }
+            Material[] originalMaterials = renderer.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < originalMaterials.Length; i++)
+            {
+                Material source = originalMaterials[i];
+                if (source == null)
+                {
+                    continue;
+                }
+                if (!_clonedBySource.TryGetValue(source, out Material boosted) || boosted == null)
+                {
+                    boosted = new Material(source)
+                    {
+                        name = source.name + "_SandevistanEnemy",
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                    if (boosted.HasProperty(ColorId))
+                    {
+                        boosted.SetColor(ColorId, temporalColor);
+                    }
+                    if (boosted.HasProperty(BaseColorId))
+                    {
+                        boosted.SetColor(BaseColorId, temporalColor);
+                    }
+                    if (boosted.HasProperty(EmissionColorId))
+                    {
+                        boosted.SetColor(EmissionColorId, temporalColor * 1.8f);
+                        boosted.EnableKeyword("_EMISSION");
+                    }
+                    _clonedBySource[source] = boosted;
+                    _ownedMaterials.Add(boosted);
+                }
+                originalMaterials[i] = boosted;
+                changed = true;
+            }
+            if (changed)
+            {
+                renderer.sharedMaterials = originalMaterials;
+            }
+        }
+        _glowApplied = true;
+    }
+
+    private void OnDestroy()
+    {
+        for (int i = 0; i < _ownedMaterials.Count; i++)
+        {
+            Material mat = _ownedMaterials[i];
+            if (mat != null)
+            {
+                Destroy(mat);
+            }
+        }
+        _ownedMaterials.Clear();
+        _clonedBySource.Clear();
+    }
 }

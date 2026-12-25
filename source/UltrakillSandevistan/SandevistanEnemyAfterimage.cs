@@ -85,6 +85,10 @@ internal sealed class SandevistanEnemyAfterimage
     private readonly List<SourcePart> _sourceParts = new List<SourcePart>();
     private readonly List<Snapshot> _activeSnapshots = new List<Snapshot>();
     private readonly Stack<Snapshot> _snapshotPool = new Stack<Snapshot>();
+    private readonly List<Renderer> _rendererScanBuffer = new List<Renderer>();
+    private readonly List<Material> _deadMaterialKeys = new List<Material>();
+    private static Camera[] _cameraBuffer = new Camera[8];
+    private static readonly Plane[] PlaneBuffer = new Plane[6];
 
     private Transform _enemyRoot;
     private Material _defaultMaterial;
@@ -112,7 +116,7 @@ internal sealed class SandevistanEnemyAfterimage
 
     internal void Tick()
     {
-        if (_destroyed || !_initialized)
+        if (_destroyed || !_initialized || Time.timeScale <= 0.0001f)
         {
             return;
         }
@@ -271,9 +275,12 @@ internal sealed class SandevistanEnemyAfterimage
     private bool RendererSetChanged()
     {
         _lastRendererScanTime = Time.unscaledTime;
+        _rendererScanBuffer.Clear();
+        _enemyRoot.GetComponentsInChildren(true, _rendererScanBuffer);
         int index = 0;
-        foreach (Renderer renderer in _enemyRoot.GetComponentsInChildren<Renderer>(true))
+        for (int i = 0; i < _rendererScanBuffer.Count; i++)
         {
+            Renderer renderer = _rendererScanBuffer[i];
             bool usable = renderer is SkinnedMeshRenderer skinned
                 ? skinned.sharedMesh != null
                 : renderer is MeshRenderer && renderer.TryGetComponent(out MeshFilter filter) && filter.sharedMesh != null;
@@ -301,6 +308,23 @@ internal sealed class SandevistanEnemyAfterimage
             DestroySnapshot(snapshot);
         }
         _snapshotPool.Clear();
+        _deadMaterialKeys.Clear();
+        foreach (KeyValuePair<Material, Material> kv in _materialCache)
+        {
+            if (kv.Key == null)
+            {
+                if (kv.Value != null)
+                {
+                    Object.Destroy(kv.Value);
+                }
+                _deadMaterialKeys.Add(kv.Key);
+            }
+        }
+        for (int i = 0; i < _deadMaterialKeys.Count; i++)
+        {
+            _materialCache.Remove(_deadMaterialKeys[i]);
+        }
+        _deadMaterialKeys.Clear();
         _sourceParts.Clear();
         _renderersDiscovered = false;
         DiscoverRenderers();
@@ -308,8 +332,10 @@ internal sealed class SandevistanEnemyAfterimage
 
     private bool AnySourceRendererVisible()
     {
-        foreach (SourcePart source in _sourceParts)
+        int cameraCount = -1;
+        for (int i = 0; i < _sourceParts.Count; i++)
         {
+            SourcePart source = _sourceParts[i];
             if (source.Renderer == null || !source.Renderer.enabled ||
                 !source.Renderer.gameObject.activeInHierarchy)
             {
@@ -321,22 +347,30 @@ internal sealed class SandevistanEnemyAfterimage
                 return true;
             }
 
-            // isVisible can lag for one frame or report false for renderers
-            // outside the frustum of the main camera; treat any renderer that
-            // intersects a live camera frustum as visible so trails do not stall.
-            Camera[] cameras = Camera.allCameras;
-            if (cameras.Length == 0)
+            if (cameraCount < 0)
             {
-                return true;
+                int needed = Camera.allCamerasCount;
+                if (needed == 0)
+                {
+                    return true;
+                }
+                if (_cameraBuffer.Length < needed)
+                {
+                    _cameraBuffer = new Camera[needed];
+                }
+                cameraCount = Camera.GetAllCameras(_cameraBuffer);
             }
-            foreach (Camera camera in cameras)
+
+            Bounds bounds = source.Renderer.bounds;
+            for (int c = 0; c < cameraCount; c++)
             {
+                Camera camera = _cameraBuffer[c];
                 if (camera == null || !camera.enabled)
                 {
                     continue;
                 }
-                Plane[] planes = GeometryUtility.CalculateFrustumPlanes(camera);
-                if (GeometryUtility.TestPlanesAABB(planes, source.Renderer.bounds))
+                GeometryUtility.CalculateFrustumPlanes(camera, PlaneBuffer);
+                if (GeometryUtility.TestPlanesAABB(PlaneBuffer, bounds))
                 {
                     return true;
                 }
@@ -456,8 +490,8 @@ internal sealed class SandevistanEnemyAfterimage
 
     private Snapshot AcquireSnapshot(SandevistanTrailSettings settings)
     {
-        int quality = Mathf.Clamp(settings.Quality, 1, 3);
-        float qualitySnapshotScale = quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f;
+        int quality = Mathf.Clamp(settings.Quality, 1, 4);
+        float qualitySnapshotScale = quality == 1 ? 0.55f : quality == 3 ? 1.35f : quality == 4 ? 1.6f : 1f;
         float sampleInterval = Mathf.Max(
             0.05f,
             settings.SampleInterval * QualityIntervalScale(quality));
@@ -694,6 +728,15 @@ internal sealed class SandevistanEnemyAfterimage
 
     private static Color GetGradientColor(float age, Color[] colors)
     {
+        if (colors == null || colors.Length == 0)
+        {
+            return Color.white;
+        }
+        if (colors.Length < 6)
+        {
+            int idx = Mathf.Clamp(Mathf.FloorToInt(Mathf.Clamp01(age) * (colors.Length - 1)), 0, colors.Length - 1);
+            return colors[idx];
+        }
         float segment = Mathf.Clamp01(age) * 5f;
         if (segment < 1f)
         {

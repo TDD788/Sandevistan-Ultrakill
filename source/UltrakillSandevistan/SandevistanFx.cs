@@ -31,10 +31,14 @@ internal static class SandevistanFx
 		{
 			return 0f;
 		}
+		if (attack <= 0f)
+		{
+			return release <= 0f ? 0f : 1f - EaseOutCubic(age / release);
+		}
 		if (age < attack)
 		{
 			return EaseOutCubic(age / attack);
 		}
-		return 1f - EaseOutCubic((age - attack) / release);
+		return release <= 0f ? 0f : 1f - EaseOutCubic((age - attack) / release);
 	}
 }

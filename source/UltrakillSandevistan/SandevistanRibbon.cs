@@ -22,7 +22,7 @@ internal sealed class SandevistanRibbon
 	private readonly List<Point> _points = new List<Point>();
 	private readonly LineRenderer[] _lines;
 	private readonly int _skipNewest;
-	private Material _material;
+	private static Material _sharedMaterial;
 
 	internal SandevistanRibbon(int lines = 2, int skipNewest = 3)
 	{
@@ -38,12 +38,24 @@ internal sealed class SandevistanRibbon
 			return;
 		}
 
-		float now = Time.unscaledTime;
-		if (_points.Count > 0 && Vector3.Distance(_points[_points.Count - 1].Position, position) > TeleportDistance)
+		if (Time.timeScale <= 0.0001f)
 		{
-			_points.Clear();
+			return;
 		}
-		if (_points.Count == 0 || Vector3.Distance(_points[_points.Count - 1].Position, position) >= MinStep)
+		float now = Time.unscaledTime;
+		if (_points.Count > 0)
+		{
+			float distSq = (_points[_points.Count - 1].Position - position).sqrMagnitude;
+			if (distSq > TeleportDistance * TeleportDistance)
+			{
+				_points.Clear();
+			}
+			if (_points.Count == 0 || distSq >= MinStep * MinStep)
+			{
+				_points.Add(new Point { Position = position, Time = now });
+			}
+		}
+		else
 		{
 			_points.Add(new Point { Position = position, Time = now });
 		}
@@ -66,7 +78,9 @@ internal sealed class SandevistanRibbon
 			line.positionCount = count;
 			for (int i = 0; i < count; i++)
 			{
-				Vector3 wobble = Vector3.up * Mathf.Sin(now * 37f + i * 2.3f + side * 3f) * jitter;
+				Vector3 wobble = jitter > 0f
+					? Vector3.up * Mathf.Sin(now * 37f + i * 2.3f + side * 3f) * jitter
+					: Vector3.zero;
 				line.SetPosition(i, _points[i].Position + offset + wobble);
 			}
 			// Index 0 is the oldest point.
@@ -92,30 +106,30 @@ internal sealed class SandevistanRibbon
 	internal void Destroy()
 	{
 		Clear();
-		foreach (LineRenderer line in _lines)
+		for (int i = 0; i < _lines.Length; i++)
 		{
-			if (line != null)
+			if (_lines[i] != null)
 			{
-				Object.Destroy(line.gameObject);
+				Object.Destroy(_lines[i].gameObject);
+				_lines[i] = null;
 			}
-		}
-		if (_material != null)
-		{
-			Object.Destroy(_material);
-			_material = null;
 		}
 	}
 
 	private bool EnsureLines()
 	{
-		if (_material == null)
+		if (_sharedMaterial == null)
 		{
-			Shader shader = Shader.Find("Sprites/Default");
+			Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
 			if (shader == null)
 			{
 				return false;
 			}
-			_material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+			_sharedMaterial = new Material(shader)
+			{
+				name = "SandevistanRibbonShared",
+				hideFlags = HideFlags.HideAndDontSave
+			};
 		}
 		for (int i = 0; i < _lines.Length; i++)
 		{
@@ -126,7 +140,7 @@ internal sealed class SandevistanRibbon
 			}
 			GameObject owner = new GameObject("SandevistanRibbon") { layer = 2 };
 			_lines[i] = owner.AddComponent<LineRenderer>();
-			_lines[i].sharedMaterial = _material;
+			_lines[i].sharedMaterial = _sharedMaterial;
 			_lines[i].useWorldSpace = true;
 			_lines[i].enabled = false;
 		}

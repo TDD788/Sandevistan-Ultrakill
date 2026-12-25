@@ -13,21 +13,51 @@ internal static class SandevistanGameBridge
 	private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic |
 		BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
 
-	private static Type FindType(string name)
+	private static Assembly _gameAssembly;
+	private static Type _optionsManagerType;
+	private static PropertyInfo _optionsManagerInstanceProp;
+	private static FieldInfo _optionsManagerPausedField;
+
+	private static Assembly GetGameAssembly()
 	{
+		if (_gameAssembly != null)
+		{
+			return _gameAssembly;
+		}
 		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
 		{
 			if (assembly.GetName().Name == "Assembly-CSharp")
 			{
-				return assembly.GetType(name);
+				_gameAssembly = assembly;
+				return assembly;
 			}
 		}
 		return null;
 	}
 
-	private static object Instance(Type type)
+	private static Type FindType(string name)
 	{
-		return type?.GetProperty("Instance", Members)?.GetValue(null, null);
+		return GetGameAssembly()?.GetType(name);
+	}
+
+	private static void EnsureOptionsManagerCache()
+	{
+		if (_optionsManagerType != null)
+		{
+			return;
+		}
+		_optionsManagerType = FindType("OptionsManager");
+		if (_optionsManagerType != null)
+		{
+			_optionsManagerInstanceProp = _optionsManagerType.GetProperty("Instance", Members);
+			_optionsManagerPausedField = _optionsManagerType.GetField("paused", Members);
+		}
+	}
+
+	private static object OptionsManagerInstance()
+	{
+		EnsureOptionsManagerCache();
+		return _optionsManagerInstanceProp?.GetValue(null, null);
 	}
 
 	/// <summary>True while the game's own pause menu is open.</summary>
@@ -35,9 +65,8 @@ internal static class SandevistanGameBridge
 	{
 		try
 		{
-			Type type = FindType("OptionsManager");
-			object manager = Instance(type);
-			return manager != null && type.GetField("paused", Members)?.GetValue(manager) is bool paused && paused;
+			object manager = OptionsManagerInstance();
+			return manager != null && _optionsManagerPausedField?.GetValue(manager) is bool paused && paused;
 		}
 		catch (Exception)
 		{
@@ -51,16 +80,21 @@ internal static class SandevistanGameBridge
 	{
 		try
 		{
-			Type type = FindType("OptionsManager");
-			object manager = Instance(type);
+			object manager = OptionsManagerInstance();
 			if (manager != null)
 			{
-				type.GetField("paused", Members)?.SetValue(manager, paused);
+				_optionsManagerPausedField?.SetValue(manager, paused);
 			}
 		}
 		catch (Exception)
 		{
 		}
+	}
+
+	internal static void ClearLockedInputState()
+	{
+		_disabledBehaviours.Clear();
+		_playerInputLocked = false;
 	}
 
 	private static bool _playerInputLocked;

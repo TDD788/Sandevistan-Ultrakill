@@ -260,6 +260,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private readonly SandevistanCyberFx _cyberFx = new SandevistanCyberFx();
 	private readonly SandevistanRibbon _ribbon = new SandevistanRibbon();
 	private ScreenGlitchFilter _screenGlitch;
+	private Camera _screenGlitchCamera;
 
 	private Color _temporalFilterTint = new Color(0.08f, 0.68f, 1f, 1f);
 	private Color _worldAmbientTint = new Color(0.015f, 0.1f, 0.17f, 1f);
@@ -387,7 +388,12 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private bool _cyberpsychosisActive;
 	private bool _cyberpsychosisAudioPaused;
 	private bool _cyberpsychosisAudioStarted;
-	private SandevistanConfig.ConfigEntry<bool> _sourceBhopEnabledEntry;
+	private BepInEx.Configuration.ConfigEntry<bool> _sourceBhopEnabledEntry;
+	private float _cyberpsychosisAudioWaitStartedAt;
+	private static bool _externalTimestopperLookupDone;
+	private static FieldInfo _externalTimestopperField;
+	private static PropertyInfo _externalTimestopperProperty;
+	private static HashSet<MethodBase> _enemyClockMemberSet;
 	private bool _sourceBhopOriginalEnabled;
 	private bool _sourceBhopSuspended;
 	private float _nextPatchRetryTime;
@@ -459,6 +465,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		public float Age;
 		public float MotionIntensity;
 		public float BaseScale;
+		public Vector3 BasePosition;
 	}
 
 	private sealed class AnimatorTimingState
@@ -554,7 +561,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_trailColor1 = SandevistanConfig.Bind<string>("Trail", "Color1", "#FFF45E", "First afterimage gradient color (hex, Edgerunners yellow).");
 		_trailColor2 = SandevistanConfig.Bind<string>("Trail", "Color2", "#3DFF6E", "Second afterimage gradient color (hex, Edgerunners green).");
 		_trailColor3 = SandevistanConfig.Bind<string>("Trail", "Color3", "#17C8FF", "Third afterimage gradient color (hex, Edgerunners cyan).");
-		_trailColor4 = SandevistanConfig.Bind<string>("Trail", "Color4", "#B44BFF", "Final afterimage gradient color (hex, Edgerunners violet).");
+		_trailColor4 = SandevistanConfig.Bind<string>("Trail", "Color4", "#B44BFF", "Fourth afterimage gradient color (hex, Edgerunners violet).");
 		_trailColor5 = SandevistanConfig.Bind<string>("Trail", "Color5", "#FF00FF", "Fifth afterimage gradient color (hex).");
 		_trailColor6 = SandevistanConfig.Bind<string>("Trail", "Color6", "#00FFFF", "Sixth afterimage gradient color (hex).");
 		_visualPreset = SandevistanConfig.Bind<string>("Trail", "VisualPreset", "Media", "Visual preset profile: Minima, Media, Alta, EdgeRunners.");
@@ -690,6 +697,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		catch (Exception ex)
 		{
 			Logger.LogError("Sandevistan failed to initialize: " + ex);
+			enabled = false;
 		}
 	}
 
@@ -907,6 +915,21 @@ public class SandevistanPlugin : BaseUnityPlugin
 		};
 	}
 
+	private static float ParseFiniteFloat(object value)
+	{
+		float parsed = Convert.ToSingle(value, CultureInfo.InvariantCulture);
+		if (float.IsNaN(parsed) || float.IsInfinity(parsed))
+		{
+			throw new ArgumentOutOfRangeException(nameof(value), "Value must be finite.");
+		}
+		return parsed;
+	}
+
+	private static int ParseIntInvariant(object value)
+	{
+		return Convert.ToInt32(value, CultureInfo.InvariantCulture);
+	}
+
 	internal static void ApplyThornSetting(string key, object value)
 	{
 		SandevistanPlugin plugin = _instance;
@@ -915,64 +938,64 @@ public class SandevistanPlugin : BaseUnityPlugin
 			return;
 		}
 
-			switch (key)
+		switch (key)
 		{
-			case "ToggleKey": plugin._toggleKey.Value = value is KeyCode keyCode ? keyCode : (KeyCode)Enum.Parse(typeof(KeyCode), Convert.ToString(value)); break;
-			case "VisualsEnabled": plugin._visualsEnabled.Value = Convert.ToBoolean(value); break;
-			case "AfterimagesEnabled": plugin._afterimagesEnabled.Value = Convert.ToBoolean(value); break;
-			case "WorldEffectsEnabled": plugin._worldEffectsEnabled.Value = Convert.ToBoolean(value); break;
-			case "TemporalFilterEnabled": plugin._temporalFilterEnabled.Value = Convert.ToBoolean(value); break;
-			case "EnemyWorldRatio": plugin._targetTimeScale.Value = Convert.ToSingle(value); break;
-			case "PlayerSpeedRatio": plugin._playerSpeedFactor.Value = Convert.ToSingle(value); break;
-			case "EnemySandevistanEnabled": plugin._enemySandevistanEnabled.Value = Convert.ToBoolean(value); break;
-			case "EnemySandevistanChance": plugin._enemySandevistanChance.Value = Convert.ToSingle(value); break;
-			case "CyberpsychosisEnabled": plugin._cyberpsychosisEnabled.Value = Convert.ToBoolean(value); break;
-			case "CyberpsychosisChance": plugin._cyberpsychosisChance.Value = Convert.ToSingle(value); break;
-			case "CyberpsychosisPlayerSpeed": plugin._cyberpsychosisPlayerSpeed.Value = Convert.ToSingle(value); break;
-			case "CyberpsychosisDurationSeconds": plugin._cyberpsychosisDuration.Value = Convert.ToSingle(value); break;
-			case "CyberpsychosisKillOnEmpty": plugin._cyberpsychosisKillOnEmpty.Value = Convert.ToBoolean(value); break;
-			case "CyberpsychosisLockoutSeconds": plugin._cyberpsychosisLockoutSeconds.Value = Convert.ToSingle(value); break;
-			case "CoinRedirectDelaySeconds": plugin._coinRedirectDelaySeconds.Value = Convert.ToSingle(value); break;
-			case "CapacitySeconds": plugin._maxEnergySeconds.Value = Convert.ToSingle(value); break;
-			case "RechargeSeconds": plugin._rechargeSeconds.Value = Convert.ToSingle(value); break;
-			case "SampleInterval": plugin._trailInterval.Value = Convert.ToSingle(value); break;
-			case "AfterimageLifetime": plugin._fadeDuration.Value = Convert.ToSingle(value); break;
-			case "AfterimageCount": plugin._maxGhosts.Value = Convert.ToInt32(value); break;
-			case "AfterimageSpacing": plugin._ghostSpacing.Value = Convert.ToSingle(value); break;
-			case "AfterimageOpacity": plugin._ghostOpacity.Value = Convert.ToSingle(value); break;
-			case "TrailIntensity": plugin._ghostIntensity.Value = Convert.ToSingle(value); break;
-			case "FadeExponent": plugin._ghostFadeExponent.Value = Convert.ToSingle(value); break;
-			case "AfterimageFadeDistance": plugin._ghostFadeDistance.Value = Convert.ToSingle(value); break;
-			case "AfterimageOffsetX": plugin._ghostOffsetX.Value = Convert.ToSingle(value); break;
-			case "AfterimageOffsetY": plugin._ghostOffsetY.Value = Convert.ToSingle(value); break;
-			case "AfterimageOffsetZ": plugin._ghostOffsetZ.Value = Convert.ToSingle(value); break;
-			case "AfterimagePitch": plugin._ghostPitch.Value = Convert.ToSingle(value); break;
-			case "AfterimageYaw": plugin._ghostYaw.Value = Convert.ToSingle(value); break;
-			case "AfterimageRoll": plugin._ghostRoll.Value = Convert.ToSingle(value); break;
-			case "AfterimageScale": plugin._ghostScale.Value = Convert.ToSingle(value); break;
-			case "TrailColor1": plugin._trailColor1.Value = value is Color colorTrailColor1 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor1) : Convert.ToString(value); break;
-			case "TrailColor2": plugin._trailColor2.Value = value is Color colorTrailColor2 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor2) : Convert.ToString(value); break;
-			case "TrailColor3": plugin._trailColor3.Value = value is Color colorTrailColor3 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor3) : Convert.ToString(value); break;
-			case "TrailColor4": plugin._trailColor4.Value = value is Color colorTrailColor4 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor4) : Convert.ToString(value); break;
-			case "TrailColor5": plugin._trailColor5.Value = value is Color colorTrailColor5 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor5) : Convert.ToString(value); break;
-			case "TrailColor6": plugin._trailColor6.Value = value is Color colorTrailColor6 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor6) : Convert.ToString(value); break;
-			case "VisualPreset": plugin._visualPreset.Value = Convert.ToString(value); break;
-			case "SfxVolume": plugin._sfxVolume.Value = Convert.ToSingle(value); break;
-			case "ActivationFlashIntensity": plugin._activationFlashIntensity.Value = Convert.ToSingle(value); break;
-			case "CameraFov": plugin._cameraFovIntensity.Value = Convert.ToSingle(value); break;
-			case "VisualQuality": plugin._visualQuality.Value = Convert.ToInt32(value); break;
-			case "TemporalFilterStrength": plugin._temporalFilterStrength.Value = Convert.ToSingle(value); break;
-			case "CameraClearance": plugin._cameraClearance.Value = Convert.ToSingle(value); break;
-			case "TemporalFilterColor": plugin._temporalFilterColor.Value = value is Color colorTemporalFilterColor ? "#" + ColorUtility.ToHtmlStringRGB(colorTemporalFilterColor) : Convert.ToString(value); break;
-			case "WorldAmbientColor": plugin._worldAmbientColor.Value = value is Color colorWorldAmbientColor ? "#" + ColorUtility.ToHtmlStringRGB(colorWorldAmbientColor) : Convert.ToString(value); break;
-			case "ActivationFlashColor": plugin._activationFlashColor.Value = value is Color colorActivationFlashColor ? "#" + ColorUtility.ToHtmlStringRGB(colorActivationFlashColor) : Convert.ToString(value); break;
-			case "GlitchChromaticAberration": plugin._glitchChromaticAberration.Value = Convert.ToBoolean(value); break;
-			case "ChromaticAberrationIntensity": plugin._chromaticAberrationIntensity.Value = Convert.ToSingle(value); break;
-			case "ScreenTearIntensity": plugin._screenTearIntensity.Value = Convert.ToSingle(value); break;
-			case "AfterimageTrailMultiplier": plugin._afterimageTrailMultiplier.Value = Convert.ToSingle(value); break;
-			case "GlitchEffects": plugin._glitchEnabled.Value = Convert.ToBoolean(value); break;
-			case "GlitchStrength": plugin._glitchStrength.Value = Convert.ToSingle(value); break;
-			case "DebugLog": plugin._debugLog.Value = Convert.ToBoolean(value); break;
+			case "ToggleKey": plugin._toggleKey.Value = value is KeyCode keyCode ? keyCode : (KeyCode)Enum.Parse(typeof(KeyCode), Convert.ToString(value, CultureInfo.InvariantCulture)); break;
+			case "VisualsEnabled": plugin._visualsEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "AfterimagesEnabled": plugin._afterimagesEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "WorldEffectsEnabled": plugin._worldEffectsEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "TemporalFilterEnabled": plugin._temporalFilterEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "EnemyWorldRatio": plugin._targetTimeScale.Value = ParseFiniteFloat(value); break;
+			case "PlayerSpeedRatio": plugin._playerSpeedFactor.Value = ParseFiniteFloat(value); break;
+			case "EnemySandevistanEnabled": plugin._enemySandevistanEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "EnemySandevistanChance": plugin._enemySandevistanChance.Value = ParseFiniteFloat(value); break;
+			case "CyberpsychosisEnabled": plugin._cyberpsychosisEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "CyberpsychosisChance": plugin._cyberpsychosisChance.Value = ParseFiniteFloat(value); break;
+			case "CyberpsychosisPlayerSpeed": plugin._cyberpsychosisPlayerSpeed.Value = ParseFiniteFloat(value); break;
+			case "CyberpsychosisDurationSeconds": plugin._cyberpsychosisDuration.Value = ParseFiniteFloat(value); break;
+			case "CyberpsychosisKillOnEmpty": plugin._cyberpsychosisKillOnEmpty.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "CyberpsychosisLockoutSeconds": plugin._cyberpsychosisLockoutSeconds.Value = ParseFiniteFloat(value); break;
+			case "CoinRedirectDelaySeconds": plugin._coinRedirectDelaySeconds.Value = ParseFiniteFloat(value); break;
+			case "CapacitySeconds": plugin._maxEnergySeconds.Value = ParseFiniteFloat(value); break;
+			case "RechargeSeconds": plugin._rechargeSeconds.Value = ParseFiniteFloat(value); break;
+			case "SampleInterval": plugin._trailInterval.Value = ParseFiniteFloat(value); break;
+			case "AfterimageLifetime": plugin._fadeDuration.Value = ParseFiniteFloat(value); break;
+			case "AfterimageCount": plugin._maxGhosts.Value = ParseIntInvariant(value); break;
+			case "AfterimageSpacing": plugin._ghostSpacing.Value = ParseFiniteFloat(value); break;
+			case "AfterimageOpacity": plugin._ghostOpacity.Value = ParseFiniteFloat(value); break;
+			case "TrailIntensity": plugin._ghostIntensity.Value = ParseFiniteFloat(value); break;
+			case "FadeExponent": plugin._ghostFadeExponent.Value = ParseFiniteFloat(value); break;
+			case "AfterimageFadeDistance": plugin._ghostFadeDistance.Value = ParseFiniteFloat(value); break;
+			case "AfterimageOffsetX": plugin._ghostOffsetX.Value = ParseFiniteFloat(value); break;
+			case "AfterimageOffsetY": plugin._ghostOffsetY.Value = ParseFiniteFloat(value); break;
+			case "AfterimageOffsetZ": plugin._ghostOffsetZ.Value = ParseFiniteFloat(value); break;
+			case "AfterimagePitch": plugin._ghostPitch.Value = ParseFiniteFloat(value); break;
+			case "AfterimageYaw": plugin._ghostYaw.Value = ParseFiniteFloat(value); break;
+			case "AfterimageRoll": plugin._ghostRoll.Value = ParseFiniteFloat(value); break;
+			case "AfterimageScale": plugin._ghostScale.Value = ParseFiniteFloat(value); break;
+			case "TrailColor1": plugin._trailColor1.Value = value is Color colorTrailColor1 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor1) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "TrailColor2": plugin._trailColor2.Value = value is Color colorTrailColor2 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor2) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "TrailColor3": plugin._trailColor3.Value = value is Color colorTrailColor3 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor3) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "TrailColor4": plugin._trailColor4.Value = value is Color colorTrailColor4 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor4) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "TrailColor5": plugin._trailColor5.Value = value is Color colorTrailColor5 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor5) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "TrailColor6": plugin._trailColor6.Value = value is Color colorTrailColor6 ? "#" + ColorUtility.ToHtmlStringRGB(colorTrailColor6) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "VisualPreset": plugin._visualPreset.Value = Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "SfxVolume": plugin._sfxVolume.Value = ParseFiniteFloat(value); break;
+			case "ActivationFlashIntensity": plugin._activationFlashIntensity.Value = ParseFiniteFloat(value); break;
+			case "CameraFov": plugin._cameraFovIntensity.Value = ParseFiniteFloat(value); break;
+			case "VisualQuality": plugin._visualQuality.Value = ParseIntInvariant(value); break;
+			case "TemporalFilterStrength": plugin._temporalFilterStrength.Value = ParseFiniteFloat(value); break;
+			case "CameraClearance": plugin._cameraClearance.Value = ParseFiniteFloat(value); break;
+			case "TemporalFilterColor": plugin._temporalFilterColor.Value = value is Color colorTemporalFilterColor ? "#" + ColorUtility.ToHtmlStringRGB(colorTemporalFilterColor) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "WorldAmbientColor": plugin._worldAmbientColor.Value = value is Color colorWorldAmbientColor ? "#" + ColorUtility.ToHtmlStringRGB(colorWorldAmbientColor) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "ActivationFlashColor": plugin._activationFlashColor.Value = value is Color colorActivationFlashColor ? "#" + ColorUtility.ToHtmlStringRGB(colorActivationFlashColor) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
+			case "GlitchChromaticAberration": plugin._glitchChromaticAberration.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "ChromaticAberrationIntensity": plugin._chromaticAberrationIntensity.Value = ParseFiniteFloat(value); break;
+			case "ScreenTearIntensity": plugin._screenTearIntensity.Value = ParseFiniteFloat(value); break;
+			case "AfterimageTrailMultiplier": plugin._afterimageTrailMultiplier.Value = ParseFiniteFloat(value); break;
+			case "GlitchEffects": plugin._glitchEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
+			case "GlitchStrength": plugin._glitchStrength.Value = ParseFiniteFloat(value); break;
+			case "DebugLog": plugin._debugLog.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
 			default: throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown Sandevistan setting.");
 		}
 	}
@@ -1220,10 +1243,14 @@ public class SandevistanPlugin : BaseUnityPlugin
 		if (_screenGlitch != null)
 		{
 			UnityEngine.Object.Destroy(_screenGlitch);
+			_screenGlitch = null;
+			_screenGlitchCamera = null;
 		}
 		Patches.CancelAllPendingPlayerInvokes();
 		SceneManager.sceneLoaded -= OnSceneLoaded;
 		StopForShutdown();
+		SandevistanGroundState.Clear();
+		SandevistanPlayerVelocityScaler.Clear();
 		if (_harmony != null)
 		{
 			_harmony.UnpatchSelf();
@@ -1291,21 +1318,35 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
+		if (mode != LoadSceneMode.Single)
+		{
+			TryPatchPlayerClasses();
+			return;
+		}
+
 		_configMenu?.Close();
+		SandevistanGameBridge.ClearLockedInputState();
 		_hallucinations.Clear();
 		Patches.CancelAllPendingPlayerInvokes();
 		if (IsActive)
 		{
-			StopForSceneChange(mode == LoadSceneMode.Single);
+			StopForSceneChange(sceneReplaced: true);
 		}
 
-		SandevistanPlayerVelocityScaler.Restore();
+		SandevistanPlayerVelocityScaler.Clear();
+		SandevistanGroundState.Clear();
 		_player = null;
 		CleanupGhosts();
 		DestroyGhostMaterials();
 		_playerRenderers = null;
 		_playerCamera = null;
 		_playerModelRoot = null;
+		if (_screenGlitch != null)
+		{
+			UnityEngine.Object.Destroy(_screenGlitch);
+			_screenGlitch = null;
+			_screenGlitchCamera = null;
+		}
 		_ghostCaptureLogged = false;
 		RestoreGhostSkinStates();
 		_warnedSnapshotFailure = false;
@@ -1389,8 +1430,8 @@ public class SandevistanPlugin : BaseUnityPlugin
 		{
 			EnsurePlayer();
 		}
-		_configMenu.HandleInput();
-		if (Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1 && !_configMenu.IsOpen)
+		_configMenu?.HandleInput();
+		if (_toggleKey != null && Input.GetKeyDown(_toggleKey.Value) && (int)Cursor.lockState == 1 && (_configMenu == null || !_configMenu.IsOpen))
 		{
 			// Cyberpsychosis is mandatory for its full duration; it cannot be toggled off.
 			if (!IsActive || !_cyberpsychosisActive)
@@ -1438,7 +1479,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			{
 				UpdateCyberpsychosisAudioCompletion();
 			}
-			else if (_energyRemaining <= 0f)
+			else if (Time.timeScale > TimeEpsilon && _energyRemaining <= 0f)
 			{
 				if (_cyberpsychosisActive)
 				{
@@ -1546,18 +1587,33 @@ public class SandevistanPlugin : BaseUnityPlugin
 				split = 1f;
 				tear = 1f;
 			}
+			else
+			{
+				if (_glitchChromaticAberration.Value && IsActive)
+				{
+					split = Mathf.Max(split, Mathf.Clamp01(_chromaticAberrationIntensity.Value));
+				}
+				float tearScale = Mathf.Clamp(_screenTearIntensity.Value, 0f, 1f) / 0.15f;
+				tear = Mathf.Clamp01(tear * tearScale);
+			}
 		}
 
 		Camera camera = ResolvePlayerCamera();
-		if (camera != null && _screenGlitch == null && (split > 0f || tear > 0f) && amount > 0f)
+		bool wantGlitch = (split > 0f || tear > 0f) && amount > 0f;
+		if (camera != null && wantGlitch && (_screenGlitch == null || camera != _screenGlitchCamera))
 		{
-			_screenGlitch = camera.gameObject.AddComponent<ScreenGlitchFilter>();
+			if (_screenGlitch != null)
+			{
+				UnityEngine.Object.Destroy(_screenGlitch);
+			}
+			_screenGlitchCamera = camera;
+			_screenGlitch = camera.GetComponent<ScreenGlitchFilter>() ?? camera.gameObject.AddComponent<ScreenGlitchFilter>();
 		}
 		if (_screenGlitch != null)
 		{
 			_screenGlitch.SetLevels(split * amount, tear * amount);
 			// A disabled component skips OnRenderImage and its extra blit.
-			_screenGlitch.enabled = split * amount > 0f || tear * amount > 0f;
+			_screenGlitch.enabled = wantGlitch;
 		}
 
 		if (IsActive && !paused && _player != null && camera != null && _afterimagesEnabled.Value)
@@ -1730,7 +1786,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void DrawActivationPulse()
 	{
-		if (!_visualsEnabled.Value)
+		if (!_visualsEnabled.Value || Event.current.type != EventType.Repaint)
 		{
 			return;
 		}
@@ -1814,7 +1870,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void DrawActivationBanner()
 	{
-		if (!IsActive || (_cyberpsychosisActive && CyberFxAmount() > 0f))
+		if (!IsActive || Event.current.type != EventType.Repaint || (_cyberpsychosisActive && CyberFxAmount() > 0f))
 		{
 			return;
 		}
@@ -1962,8 +2018,19 @@ public class SandevistanPlugin : BaseUnityPlugin
 		if (currentFixedDelta > TimeEpsilon &&
 			!Mathf.Approximately(currentFixedDelta, _appliedFixedDelta))
 		{
-			float worldRatio = Mathf.Clamp(_targetTimeScale.Value, 0.01f, 0.9f);
-			_origFixedDelta = currentFixedDelta / worldRatio;
+			// If the game or another mod snapped fixedDeltaTime directly to a normal
+			// baseline value (e.g. 0.02s), store it as-is instead of dividing by
+			// worldRatio (which would corrupt it to ~2.0s).
+			float minimumWorldRatio = _playerPatched ? 0.01f : 0.55f;
+			float worldRatio = Mathf.Clamp(_targetTimeScale.Value, minimumWorldRatio, 0.9f);
+			if (currentFixedDelta >= 0.005f && currentFixedDelta <= 0.1f)
+			{
+				_origFixedDelta = currentFixedDelta;
+			}
+			else
+			{
+				_origFixedDelta = Mathf.Clamp(currentFixedDelta / worldRatio, 0.001f, 0.1f);
+			}
 		}
 	}
 
@@ -2124,7 +2191,9 @@ public class SandevistanPlugin : BaseUnityPlugin
 		MonoBehaviour[] components = _player.GetComponentsInChildren<MonoBehaviour>(true);
 		foreach (MonoBehaviour component in components)
 		{
-			if (component == null || Array.IndexOf(PlayerWeaponTypeNames, component.GetType().Name) < 0)
+			if (component == null ||
+				(Array.IndexOf(PlayerWeaponTypeNames, component.GetType().Name) < 0 &&
+					component.GetType().Name != "HookArm"))
 			{
 				continue;
 			}
@@ -2225,6 +2294,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			? null
 			: AccessTools.Property(invincibilityType, "IsActive");
 		bool restoreInvincibility = invincibility != null && isActiveProperty != null &&
+			isActiveProperty.PropertyType == typeof(bool) && isActiveProperty.CanWrite &&
 			(bool)isActiveProperty.GetValue(invincibility, null);
 		FieldInfo assistsField = AccessTools.Field(typeof(NewMovement), "asscon");
 		AssistController assists = assistsField?.GetValue(movement) as AssistController;
@@ -2249,13 +2319,27 @@ public class SandevistanPlugin : BaseUnityPlugin
 		}
 		finally
 		{
-			if (restoreInvincibility)
+			try
 			{
-				isActiveProperty.SetValue(invincibility, true, null);
+				if (restoreInvincibility)
+				{
+					isActiveProperty.SetValue(invincibility, true, null);
+				}
 			}
-			if (restoreMajorAssists)
+			catch (Exception exception)
 			{
-				assists.majorEnabled = true;
+				Logger.LogWarning("Could not restore invincibility state after cyberpsychosis death: " + exception.Message);
+			}
+			try
+			{
+				if (restoreMajorAssists && assists != null)
+				{
+					assists.majorEnabled = true;
+				}
+			}
+			catch (Exception exception)
+			{
+				Logger.LogWarning("Could not restore major assist state after cyberpsychosis death: " + exception.Message);
 			}
 		}
 
@@ -2297,7 +2381,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			}
 
 			FieldInfo enabledField = AccessTools.Field(bhopType, "ModEnabled");
-			if (enabledField?.GetValue(null) is not SandevistanConfig.ConfigEntry<bool> enabledEntry || !enabledEntry.Value)
+			if (enabledField?.GetValue(null) is not BepInEx.Configuration.ConfigEntry<bool> enabledEntry || !enabledEntry.Value)
 			{
 				return;
 			}
@@ -2341,7 +2425,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			return;
 		}
 
-		SandevistanConfig.ConfigEntry<bool> enabledEntry = _sourceBhopEnabledEntry;
+		BepInEx.Configuration.ConfigEntry<bool> enabledEntry = _sourceBhopEnabledEntry;
 		bool originalEnabled = _sourceBhopOriginalEnabled;
 		_sourceBhopEnabledEntry = null;
 		_sourceBhopOriginalEnabled = false;
@@ -2365,23 +2449,45 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private static bool IsExternalTimestopperActive()
 	{
-		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		if (!_externalTimestopperLookupDone)
 		{
-			Type type = assembly.GetType("The_Timestopper.Timestopper", throwOnError: false);
-			if (type == null)
+			_externalTimestopperLookupDone = true;
+			foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
 			{
-				continue;
+				Type type = assembly.GetType("The_Timestopper.Timestopper", throwOnError: false);
+				if (type == null)
+				{
+					continue;
+				}
+				FieldInfo activeField = AccessTools.Field(type, "TimeStop");
+				if (activeField != null && activeField.FieldType == typeof(bool))
+				{
+					_externalTimestopperField = activeField;
+				}
+				else
+				{
+					PropertyInfo activeProperty = AccessTools.Property(type, "TimeStop");
+					if (activeProperty != null && activeProperty.PropertyType == typeof(bool))
+					{
+						_externalTimestopperProperty = activeProperty;
+					}
+				}
+				break;
 			}
-			FieldInfo activeField = AccessTools.Field(type, "TimeStop");
-			if (activeField != null && activeField.FieldType == typeof(bool))
+		}
+		try
+		{
+			if (_externalTimestopperField != null)
 			{
-				return (bool)activeField.GetValue(null);
+				return (bool)_externalTimestopperField.GetValue(null);
 			}
-			PropertyInfo activeProperty = AccessTools.Property(type, "TimeStop");
-			if (activeProperty != null && activeProperty.PropertyType == typeof(bool))
+			if (_externalTimestopperProperty != null)
 			{
-				return (bool)activeProperty.GetValue(null, null);
+				return (bool)_externalTimestopperProperty.GetValue(null, null);
 			}
+		}
+		catch (Exception)
+		{
 		}
 		return false;
 	}
@@ -2426,11 +2532,41 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void UpdateCyberpsychosisAudioCompletion()
 	{
+		if (_activeAudio == null || _cyberpsychosisClip == null)
+		{
+			if (Time.timeScale > TimeEpsilon)
+			{
+				_energyRemaining = Mathf.Max(0f, _energyRemaining - Time.unscaledDeltaTime);
+			}
+			return;
+		}
 		if (!_cyberpsychosisAudioStarted)
 		{
 			if (_activeAudio.isPlaying)
 			{
 				_cyberpsychosisAudioStarted = true;
+				_cyberpsychosisAudioWaitStartedAt = 0f;
+				return;
+			}
+			if (_cyberpsychosisAudioWaitStartedAt <= 0f)
+			{
+				_cyberpsychosisAudioWaitStartedAt = Time.unscaledTime;
+			}
+			else if (Time.unscaledTime - _cyberpsychosisAudioWaitStartedAt > 1.5f && Time.timeScale > TimeEpsilon)
+			{
+				// Fallback drain if the audio device failed to start playback.
+				_energyRemaining = Mathf.Max(0f, _energyRemaining - Time.unscaledDeltaTime);
+			}
+			if (_energyRemaining <= 0f && Time.timeScale > TimeEpsilon)
+			{
+				if (_cyberpsychosisKillOnEmpty.Value)
+				{
+					TriggerCyberpsychosisDeath();
+				}
+				else
+				{
+					ForceCyberpsychosisLockout();
+				}
 			}
 			return;
 		}
@@ -2595,7 +2731,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 	private static Component ResolveLocalMovement()
 	{
 		PlayerTracker tracker = PlayerTracker.Instance;
-		if (tracker != null && tracker.playerType.ToString() == "Platformer" &&
+		if (tracker != null && tracker.playerType == PlayerType.Platformer &&
 			tracker.pmov != null)
 		{
 			return tracker.pmov;
@@ -2627,16 +2763,17 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_playerRenderers = null;
 			_playerCamera = null;
 			_playerModelRoot = null;
+			_player = actor;
+			return SandevistanPlayerVelocityScaler.Bind(movement);
 		}
 
-		_player = actor;
-		return SandevistanPlayerVelocityScaler.Bind(movement);
+		return true;
 	}
 
 	private Camera ResolvePlayerCamera()
 	{
 		PlayerTracker tracker = PlayerTracker.Instance;
-		if (tracker != null && tracker.playerType.ToString() == "Platformer" &&
+		if (tracker != null && tracker.playerType == PlayerType.Platformer &&
 			tracker.pmov != null && tracker.pmov.platformerCamera != null)
 		{
 			Camera platformerCamera = tracker.pmov.platformerCamera.GetComponent<Camera>();
@@ -3415,7 +3552,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 				{
 					_harmony.Patch(method,
 						prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.RiddenRocketSpeedPrefix))),
-						postfix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.RiddenRocketSpeedPostfix))),
+						finalizer: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.RiddenRocketSpeedPostfix))),
 						transpiler: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ReplaceRiddenRocketTimeReads))));
 				}
 				else
@@ -3511,7 +3648,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 				try
 				{
 					HarmonyMethod prefix = new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.EnterEnemyScope)));
-					HarmonyMethod postfix = new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitEnemyScope)));
+					HarmonyMethod finalizer = new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitEnemyScope)));
 					bool animatorFeedsRigidbody =
 						(type.Name == "ZombieMelee" && method.Name == "Update") ||
 						(type.Name == "Guttertank" && method.Name == "FixedUpdate") ||
@@ -3530,7 +3667,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 					// One wrapper per method. A second speed prefix/postfix pair used a
 					// different __state type and broke Harmony's IL wrapper. Velocity
 					// conversion below already covers projectile movement.
-					_harmony.Patch(method, prefix: prefix, postfix: postfix, transpiler: transpiler);
+					_harmony.Patch(method, prefix: prefix, finalizer: finalizer, transpiler: transpiler);
 
 					if (type.Name == "Projectile" && method.Name == "Start")
 					{
@@ -3559,7 +3696,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 				{
 					_harmony.Patch(moveNext,
 						prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.EnterEnemyScope))),
-						postfix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitEnemyScope))),
+						finalizer: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ExitEnemyScope))),
 						transpiler: new HarmonyMethod(typeof(Patches).GetMethod(nameof(Patches.ReplaceBoostedEnemyTimeReads))));
 					patchedCoroutines++;
 				}
@@ -3574,20 +3711,19 @@ public class SandevistanPlugin : BaseUnityPlugin
 			" methods and " + patchedCoroutines + " coroutines (IL filtered).");
 	}
 
-	private static bool MethodUsesEnemyClock(MethodBase method)
+	private static HashSet<MethodBase> GetEnemyClockMemberSet()
 	{
-		byte[] il = method.GetMethodBody()?.GetILAsByteArray();
-		if (il == null || il.Length < 5)
+		if (_enemyClockMemberSet != null)
 		{
-			return false;
+			return _enemyClockMemberSet;
 		}
-
-		List<MethodBase> clockMembers = new List<MethodBase>
+		MethodBase[] clockMembers =
 		{
 			AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime)),
 			AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime)),
 			AccessTools.PropertyGetter(typeof(Time), nameof(Time.time)),
 			AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedTime)),
+			AccessTools.PropertyGetter(typeof(Time), nameof(Time.timeScale)),
 			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) }),
 			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) }),
 			AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes),
@@ -3599,37 +3735,38 @@ public class SandevistanPlugin : BaseUnityPlugin
 			AccessTools.Method(typeof(Rigidbody), nameof(Rigidbody.AddForce), new[] { typeof(Vector3) }),
 			AccessTools.Constructor(typeof(WaitForSeconds), new[] { typeof(float) })
 		};
-		HashSet<MethodBase> clockMemberSet = new HashSet<MethodBase>();
+		_enemyClockMemberSet = new HashSet<MethodBase>();
 		foreach (MethodBase member in clockMembers)
 		{
 			if (member != null)
 			{
-				clockMemberSet.Add(member);
+				_enemyClockMemberSet.Add(member);
 			}
 		}
+		return _enemyClockMemberSet;
+	}
 
-		for (int i = 0; i <= il.Length - 5; i++)
+	private static bool MethodUsesEnemyClock(MethodBase method)
+	{
+		if (method == null || method.GetMethodBody() == null)
 		{
-			byte opcode = il[i];
-			if (opcode != 0x28 && opcode != 0x6f && opcode != 0x73)
+			return false;
+		}
+		HashSet<MethodBase> clockMemberSet = GetEnemyClockMemberSet();
+		try
+		{
+			foreach (KeyValuePair<System.Reflection.Emit.OpCode, object> instruction in PatchProcessor.ReadMethodBody(method))
 			{
-				continue;
+				if (instruction.Value is MethodBase calledMethod &&
+					clockMemberSet.Contains(calledMethod))
+				{
+					return true;
+				}
 			}
-			MethodBase calledMethod;
-			try
-			{
-				// Calls to Unity use MemberRef tokens, not the MethodDef token of the
-				// defining assembly. Resolve the operand before comparing it.
-				calledMethod = method.Module.ResolveMethod(BitConverter.ToInt32(il, i + 1));
-			}
-			catch (Exception)
-			{
-				continue;
-			}
-			if (calledMethod != null && clockMemberSet.Contains(calledMethod))
-			{
-				return true;
-			}
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 		return false;
 	}
@@ -3805,10 +3942,12 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 		int quality = Mathf.Clamp(_visualQuality.Value, 1, 4);
 		int maxGhosts = Mathf.Clamp(_maxGhosts.Value, 1, 150);
-		maxGhosts = Mathf.RoundToInt(maxGhosts * (quality == 1 ? 0.55f : quality == 3 ? 1.35f : 1f));
+		maxGhosts = Mathf.RoundToInt(maxGhosts * (quality == 1 ? 0.55f : quality == 3 ? 1.35f : quality == 4 ? 1.6f : 1f));
 		maxGhosts = Mathf.Clamp(maxGhosts, 1, 150);
 
 		float lifetime = Mathf.Clamp(_fadeDuration.Value, 0.08f, 2f);
+		float trailMultiplier = Mathf.Clamp(_afterimageTrailMultiplier.Value, 0.5f, 3f);
+		lifetime = Mathf.Clamp(lifetime * trailMultiplier, 0.08f, 4f);
 		float qualityIntervalScale = quality == 1 ? 1.35f : quality == 4 ? 0.55f : quality == 3 ? 0.78f : 1f;
 		float requestedInterval = Mathf.Clamp(_trailInterval.Value, 0.02f, 0.2f) *
 			qualityIntervalScale * Mathf.Lerp(1f, 0.65f, speedFactor);
@@ -3842,6 +3981,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		snapshot.Lifetime = lifetime;
 		snapshot.MotionIntensity = speedFactor;
 		snapshot.BaseScale = snapshot.Root.transform.localScale.x;
+		snapshot.BasePosition = snapshot.Root.transform.position;
 		snapshot.Root.SetActive(true);
 		_activeGhosts.Add(snapshot);
 		_lastGhostPos = position;
@@ -4035,6 +4175,10 @@ public class SandevistanPlugin : BaseUnityPlugin
 
 	private void UpdateGhosts()
 	{
+		if (_activeGhosts.Count == 0 || Time.timeScale <= TimeEpsilon)
+		{
+			return;
+		}
 		Camera camera = ResolvePlayerCamera();
 		for (int i = _activeGhosts.Count - 1; i >= 0; i--)
 		{
@@ -4060,12 +4204,16 @@ public class SandevistanPlugin : BaseUnityPlugin
 			color = Color.Lerp(color, Color.white, birth * 0.45f);
 			snapshot.Root.transform.localScale = Vector3.one *
 				(snapshot.BaseScale * Mathf.Lerp(1f, 0.94f, SandevistanFx.Smooth(snapshot.Age)));
-			// Echoes stutter sideways while the mind is breaking.
+			// Echoes stutter sideways around their captured origin while the mind is breaking.
 			float stutter = _cyberFx.Spasm * 0.25f * CyberFxAmount();
 			if (stutter > 0f)
 			{
-				snapshot.Root.transform.position += snapshot.Root.transform.right *
-					(Mathf.Sin(Time.unscaledTime * 53f + i * 1.7f) * stutter * Time.unscaledDeltaTime * 8f);
+				snapshot.Root.transform.position = snapshot.BasePosition + snapshot.Root.transform.right *
+					(Mathf.Sin(Time.unscaledTime * 53f + snapshot.SpawnedAt * 17f) * stutter * 0.35f);
+			}
+			else
+			{
+				snapshot.Root.transform.position = snapshot.BasePosition;
 			}
 			color.a = Mathf.Clamp01(_ghostOpacity.Value) *
 				Mathf.Lerp(0.55f, 1f, snapshot.MotionIntensity) * fade;
@@ -4228,7 +4376,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 		_cyberpsychosisClip = LoadWavAsset("cyberpsichosis.wav", "Cyberpsychosis");
 		if (_cyberpsychosisClip != null)
 		{
-			Logger.LogInfo("Cyberpsychosis audio loaded (1% activation event).");
+			Logger.LogInfo("Cyberpsychosis audio loaded (" + (_cyberpsychosisChance.Value * 100f).ToString("0.#", CultureInfo.InvariantCulture) + "% activation chance).");
 		}
 		if ((Object)(object)_startClip == (Object)null)
 		{

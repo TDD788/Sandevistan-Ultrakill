@@ -5,6 +5,7 @@ namespace UltrakillSandevistan;
 
 internal sealed class TemporalCameraFilter : MonoBehaviour
 {
+	private static readonly int ColorPropertyId = Shader.PropertyToID("_Color");
 	private Camera _camera;
 	private GameObject _overlay;
 	private Material _material;
@@ -36,7 +37,11 @@ internal sealed class TemporalCameraFilter : MonoBehaviour
 		_overlay.layer = FindCameraLayer(_camera);
 		_overlay.transform.SetParent(_camera.transform, false);
 		_overlay.transform.localRotation = Quaternion.identity;
-		_overlay.GetComponent<Collider>().enabled = false;
+		Collider overlayCollider = _overlay.GetComponent<Collider>();
+		if (overlayCollider != null)
+		{
+			Destroy(overlayCollider);
+		}
 		_renderer = _overlay.GetComponent<MeshRenderer>();
 		_renderer.sharedMaterial = _material;
 		_renderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -93,7 +98,7 @@ internal sealed class TemporalCameraFilter : MonoBehaviour
 		float pulse = 0.92f + 0.08f * Mathf.Sin(Time.unscaledTime * 2.4f);
 		float ignition = wanted ? 1f + 0.35f * Mathf.Exp(-Mathf.Max(0f, activationAge) * 5f) : 1f;
 		float alpha = Mathf.Clamp01(_strength * pulse * ignition * SandevistanFx.Smooth(_level));
-		_material.SetColor("_Color", new Color(_tint.r, _tint.g, _tint.b, alpha));
+		_material.SetColor(ColorPropertyId, new Color(_tint.r, _tint.g, _tint.b, alpha));
 	}
 
 	private void OnDestroy()
@@ -112,7 +117,7 @@ internal sealed class TemporalCameraFilter : MonoBehaviour
 		}
 	}
 
-	private static int FindCameraLayer(Camera camera)
+	internal static int FindCameraLayer(Camera camera)
 	{
 		int layer = camera.gameObject.layer;
 		if ((camera.cullingMask & (1 << layer)) != 0)

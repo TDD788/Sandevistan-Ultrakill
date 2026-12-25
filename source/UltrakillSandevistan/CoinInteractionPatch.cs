@@ -107,23 +107,16 @@ internal static class CoinInteractionPatch
             {
                 if (callback == "ReflectRevolver" && redirectDelay != null)
                 {
-                    // The game emits ldstr, ldc.r4(delay), then Invoke. Insert a
-                    // call to CoinRedirectDelay AFTER the ldc.r4 so the stack stays
-                    // balanced:
+                    // Insert call CoinRedirectDelay right before Invoke so it
+                    // transforms whatever float delay is on top of the stack:
                     //   ldstr "ReflectRevolver"   (stack: string)
-                    //   ldc.r4 0.1                 (stack: string, float)
-                    //   call CoinRedirectDelay     (stack: string, float)  consume float, push float
-                    //   call InvokePlayerArmament  (stack: empty)          consume MonoBehaviour+string+float
-                    // Replacing ldc.r4 with call would drop the argument and produce
-                    // InvalidProgramException (IL Compile Error).
-                    for (int j = i - 1; j >= 0 && j >= i - 4; j--)
-                    {
-                        if (rewritten[j].opcode == OpCodes.Ldc_R4)
-                        {
-                            rewritten.Insert(j + 1, new CodeInstruction(OpCodes.Call, redirectDelay));
-                            break;
-                        }
-                    }
+                    //   <delay expression>         (stack: string, float)
+                    //   call CoinRedirectDelay     (stack: string, float)
+                    //   call InvokePlayerArmament  (stack: empty)
+                    CodeInstruction redirectCall = new CodeInstruction(OpCodes.Call, redirectDelay);
+                    Patches.MoveInstructionMetadata(instruction, redirectCall);
+                    rewritten.Insert(i, redirectCall);
+                    i++;
                 }
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = playerInvoke;

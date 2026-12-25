@@ -62,11 +62,6 @@ internal sealed class SandevistanHallucinations
 	/// <param name="frequencyBonus">Percent added to how often visions appear.</param>
 	internal void Tick(bool psycho, Vector3 player, Camera camera, float frequencyBonus, int maxFigures)
 	{
-		// Fetch the model ahead of time, so it is ready before the first vision.
-		if (!_templateIsReal && Time.unscaledTime >= _nextTemplateTry)
-		{
-			EnsureTemplate(Time.unscaledTime);
-		}
 		if (!psycho)
 		{
 			if (_active)
@@ -75,7 +70,12 @@ internal sealed class SandevistanHallucinations
 			}
 			return;
 		}
-		if (camera == null || Time.timeScale <= 0.0001f || !EnsureResources())
+		// Fetch the model on demand so we don't scan Resources while inactive.
+		if (!_templateIsReal && Time.unscaledTime >= _nextTemplateTry)
+		{
+			EnsureTemplate(Time.unscaledTime);
+		}
+		if (camera == null || Time.timeScale <= 0.0001f || !EnsureResources() || _template == null)
 		{
 			return;
 		}
@@ -88,10 +88,12 @@ internal sealed class SandevistanHallucinations
 		}
 		float rate = 1f + Mathf.Max(0f, frequencyBonus) / 100f;
 
+		Enemy[] cachedEnemies = null;
 		if (now >= _nextScan)
 		{
 			_nextScan = now + 0.5f;
-			ScanEnemies(now);
+			cachedEnemies = Object.FindObjectsOfType<Enemy>();
+			ScanEnemies(cachedEnemies, now);
 		}
 		if (now >= _nextGhost)
 		{
@@ -101,7 +103,7 @@ internal sealed class SandevistanHallucinations
 		if (now >= _nextSkin)
 		{
 			_nextSkin = now + Range(3f, 6f) / rate;
-			Enemy[] enemies = Object.FindObjectsOfType<Enemy>();
+			Enemy[] enemies = cachedEnemies ?? Object.FindObjectsOfType<Enemy>();
 			if (enemies.Length > 0)
 			{
 				SkinEnemy(enemies[_random.Next(enemies.Length)], now + 5f);
@@ -143,9 +145,9 @@ internal sealed class SandevistanHallucinations
 	}
 
 	// Guarantees at least one V2 skin in every block of 15 newly seen enemies.
-	private void ScanEnemies(float now)
+	private void ScanEnemies(Enemy[] enemies, float now)
 	{
-		foreach (Enemy enemy in Object.FindObjectsOfType<Enemy>())
+		foreach (Enemy enemy in enemies)
 		{
 			if (enemy == null || enemy.health <= 0f || !_seenEnemies.Add(enemy.GetInstanceID()))
 			{
@@ -164,20 +166,49 @@ internal sealed class SandevistanHallucinations
 		}
 	}
 
+	private bool HasSkin(Enemy enemy)
+	{
+		for (int i = 0; i < _skins.Count; i++)
+		{
+			if (_skins[i].Enemy == enemy)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private bool SkinEnemy(Enemy enemy, float until)
 	{
-		if (enemy == null || enemy.health <= 0f || _skins.Exists(s => s.Enemy == enemy))
+		if (enemy == null || enemy.health <= 0f || HasSkin(enemy))
 		{
 			return false;
 		}
 		Skin skin = new Skin { Enemy = enemy, Until = until };
 		float height = ModelHeight;
 		float feet = enemy.transform.position.y;
-		Collider collider = enemy.GetComponentInChildren<Collider>();
-		if (collider != null && collider.enabled)
+		Bounds combined = default;
+		bool hasBounds = false;
+		foreach (Collider col in enemy.GetComponentsInChildren<Collider>())
 		{
-			height = Mathf.Clamp(collider.bounds.size.y, 2f, 9f);
-			feet = collider.bounds.min.y;
+			if (col == null || !col.enabled || col.isTrigger)
+			{
+				continue;
+			}
+			if (!hasBounds)
+			{
+				combined = col.bounds;
+				hasBounds = true;
+			}
+			else
+			{
+				combined.Encapsulate(col.bounds);
+			}
+		}
+		if (hasBounds)
+		{
+			height = Mathf.Clamp(combined.size.y, 2f, 9f);
+			feet = combined.min.y;
 		}
 		skin.FeetOffset = feet - enemy.transform.position.y;
 		foreach (Renderer renderer in enemy.GetComponentsInChildren<Renderer>())
@@ -266,12 +297,20 @@ internal sealed class SandevistanHallucinations
 		part.transform.SetParent(parent, false);
 		part.AddComponent<MeshFilter>().sharedMesh = mesh;
 		MeshRenderer renderer = part.AddComponent<MeshRenderer>();
-		Material[] materials = new Material[Mathf.Max(1, mesh.subMeshCount)];
-		for (int i = 0; i < materials.Length; i++)
+		int subMeshes = Mathf.Max(1, mesh.subMeshCount);
+		if (subMeshes == 1)
 		{
-			materials[i] = material;
+			renderer.sharedMaterial = material;
 		}
-		renderer.sharedMaterials = materials;
+		else
+		{
+			Material[] materials = new Material[subMeshes];
+			for (int i = 0; i < materials.Length; i++)
+			{
+				materials[i] = material;
+			}
+			renderer.sharedMaterials = materials;
+		}
 		renderer.shadowCastingMode = ShadowCastingMode.Off;
 		renderer.receiveShadows = false;
 		return part;
@@ -351,7 +390,11 @@ internal sealed class SandevistanHallucinations
 	{
 		GameObject temporary = GameObject.CreatePrimitive(type);
 		Mesh mesh = temporary.GetComponent<MeshFilter>().sharedMesh;
-		temporary.GetComponent<Collider>().enabled = false;
+		Collider collider = temporary.GetComponent<Collider>();
+		if (collider != null)
+		{
+			Object.Destroy(collider);
+		}
 		Object.Destroy(temporary);
 		return mesh;
 	}
@@ -943,5 +986,14 @@ internal sealed class SandevistanHallucinations
 				Object.Destroy(material);
 			}
 		}
+		_dark = null;
+		_red = null;
+		_cyan = null;
+		_eye = null;
+		_smoke = null;
+		_cube = null;
+		_quad = null;
+		_template = null;
+		_templateIsReal = false;
 	}
 }

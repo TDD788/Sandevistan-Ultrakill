@@ -172,9 +172,9 @@ internal static class Patches
         MethodInfo deltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime));
         MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedDeltaTime));
         MethodInfo timeScaleGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.timeScale));
-        MethodInfo externalDeltaTimeGetter = FindExternalTimeGetter("playerDeltaTime");
-        MethodInfo externalFixedDeltaTimeGetter = FindExternalTimeGetter("playerFixedDeltaTime");
-        MethodInfo externalTimeScaleGetter = FindExternalTimeGetter("playerTimeScale");
+        MethodInfo externalDeltaTimeGetter = CachedExternalDeltaTimeGetter;
+        MethodInfo externalFixedDeltaTimeGetter = CachedExternalFixedDeltaTimeGetter;
+        MethodInfo externalTimeScaleGetter = CachedExternalTimeScaleGetter;
         MethodInfo playerDeltaTimeGetter = AccessTools.PropertyGetter(
             typeof(SandevistanPlugin), armamentClock
                 ? nameof(SandevistanPlugin.PlayerWeaponDeltaTime)
@@ -277,6 +277,10 @@ internal static class Patches
         MethodInfo platformerFromSeconds = AccessTools.Method(typeof(Patches), nameof(PlatformerTimeSinceFromSeconds));
         MethodInfo invoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) });
         MethodInfo playerInvoke = AccessTools.Method(typeof(Patches), nameof(InvokePlayer));
+        MethodInfo cancelInvoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) });
+        MethodInfo cancelAll = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes);
+        MethodInfo playerCancel = AccessTools.Method(typeof(Patches), nameof(CancelPlayerArmamentInvoke));
+        MethodInfo playerCancelAll = AccessTools.Method(typeof(Patches), nameof(CancelAllPlayerArmamentInvokes));
         ConstructorInfo waitForSeconds = AccessTools.Constructor(typeof(WaitForSeconds), new[] { typeof(float) });
         ConstructorInfo playerWait = AccessTools.Constructor(typeof(PlayerWaitForSeconds), new[] { typeof(float) });
 
@@ -330,6 +334,16 @@ internal static class Patches
                 {
                     instruction.opcode = OpCodes.Call;
                     instruction.operand = playerInvoke;
+                }
+                else if (Equals(instruction.operand, cancelInvoke) && playerCancel != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerCancel;
+                }
+                else if (Equals(instruction.operand, cancelAll) && playerCancelAll != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerCancelAll;
                 }
             }
             else if (instruction.opcode == OpCodes.Newobj && Equals(instruction.operand, waitForSeconds))
@@ -546,6 +560,12 @@ internal static class Patches
         MethodInfo playerInvoke = AccessTools.Method(typeof(Patches), armamentClock
             ? nameof(Patches.InvokePlayerArmament)
             : nameof(Patches.InvokePlayer));
+        MethodInfo cancelInvoke = AccessTools.Method(
+            typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) });
+        MethodInfo cancelAll = AccessTools.Method(
+            typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), Type.EmptyTypes);
+        MethodInfo playerCancel = AccessTools.Method(typeof(Patches), nameof(Patches.CancelPlayerArmamentInvoke));
+        MethodInfo playerCancelAll = AccessTools.Method(typeof(Patches), nameof(Patches.CancelAllPlayerArmamentInvokes));
         MethodInfo timeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.time));
         MethodInfo fixedTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.fixedTime));
         MethodInfo playerTimeGetter = AccessTools.PropertyGetter(typeof(Patches), armamentClock
@@ -570,14 +590,35 @@ internal static class Patches
             {
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = playerInvoke;
+                RewrittenTimeCalls++;
             }
-            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, timeGetter))
+            else if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                Equals(instruction.operand, cancelInvoke) && playerCancel != null)
             {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = playerCancel;
+                RewrittenTimeCalls++;
+            }
+            else if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                Equals(instruction.operand, cancelAll) && playerCancelAll != null)
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = playerCancelAll;
+                RewrittenTimeCalls++;
+            }
+            else if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                Equals(instruction.operand, timeGetter))
+            {
+                instruction.opcode = OpCodes.Call;
                 instruction.operand = playerTimeGetter;
+                RewrittenTimeCalls++;
             }
-            else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, fixedTimeGetter))
+            else if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                Equals(instruction.operand, fixedTimeGetter))
             {
+                instruction.opcode = OpCodes.Call;
                 instruction.operand = playerFixedTimeGetter;
+                RewrittenTimeCalls++;
             }
             else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, timeSinceElapsed))
             {
@@ -597,23 +638,31 @@ internal static class Patches
         IEnumerable<CodeInstruction> instructions)
     {
         List<CodeInstruction> original = new List<CodeInstruction>(instructions);
-        List<CodeInstruction> rewritten = new List<CodeInstruction>(
-            ReplacePlayerArmamentTimeReads(original));
         MethodInfo fixedDeltaTimeGetter = AccessTools.PropertyGetter(
             typeof(Time), nameof(Time.fixedDeltaTime));
 
+        // Snapshot anti-HP reads BEFORE ReplacePlayerArmamentTimeReads mutates
+        // CodeInstruction instances in place.
+        List<(int Index, OpCode Opcode, object Operand)> preserved =
+            new List<(int, OpCode, object)>();
         for (int i = 0; i < original.Count; i++)
         {
-            if (!CallsHookArmFixedDelta(original[i], fixedDeltaTimeGetter) ||
-                !HookArmDeltaFeedsAntiHp(original, i))
+            if (CallsHookArmFixedDelta(original[i], fixedDeltaTimeGetter) &&
+                HookArmDeltaFeedsAntiHp(original, i))
             {
-                continue;
+                preserved.Add((i, original[i].opcode, original[i].operand));
             }
+        }
 
-            // Restore only the reads feeding NewMovement.ForceAddAntiHP. The
-            // other three fixedDeltaTime reads control hook/player movement.
-            rewritten[i].opcode = original[i].opcode;
-            rewritten[i].operand = original[i].operand;
+        List<CodeInstruction> rewritten = new List<CodeInstruction>(
+            ReplacePlayerArmamentTimeReads(original));
+
+        // Restore only the reads feeding NewMovement.ForceAddAntiHP. The
+        // other three fixedDeltaTime reads control hook/player movement.
+        foreach ((int index, OpCode opcode, object operand) in preserved)
+        {
+            rewritten[index].opcode = opcode;
+            rewritten[index].operand = operand;
             PreservedHookArmAntiHpReads++;
         }
         return rewritten;
@@ -634,6 +683,13 @@ internal static class Patches
         for (int i = deltaIndex + 1; i < end; i++)
         {
             CodeInstruction instruction = instructions[i];
+            if (instruction.opcode == OpCodes.Ret ||
+                instruction.opcode == OpCodes.Br ||
+                instruction.opcode == OpCodes.Br_S ||
+                instruction.opcode == OpCodes.Throw)
+            {
+                break;
+            }
             if (instruction.opcode != OpCodes.Call && instruction.opcode != OpCodes.Callvirt)
             {
                 continue;
@@ -661,37 +717,37 @@ internal static class Patches
         }
     }
 
+    private static readonly FieldInfo SpawnEffectField = typeof(EnemyIdentifier).GetField(
+        "spawnEffect", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
     public static void DesignateEnemyOnSpawn(EnemyIdentifier __instance)
     {
         if (__instance == null)
         {
             return;
         }
-        // Make the native spawn-in glow/effect play at real time (speed 1) even
-        // while the world clock is slowed by Sandevistan.
-        try
+        // Make the native spawn-in glow/effect play at real time (speed 1) while
+        // the world clock is slowed by Sandevistan.
+        if (SandevistanPlugin.IsActive && SandevistanPlugin.EnemySandevistanEnabled)
         {
-            FieldInfo spawnEffectField = __instance.GetType().GetField("spawnEffect",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            GameObject spawnEffect = spawnEffectField != null
-                ? spawnEffectField.GetValue(__instance) as GameObject
-                : null;
-            if (spawnEffect != null)
+            try
             {
-                foreach (ParticleSystem ps in spawnEffect.GetComponentsInChildren<ParticleSystem>(true))
+                GameObject spawnEffect = SpawnEffectField != null
+                    ? SpawnEffectField.GetValue(__instance) as GameObject
+                    : null;
+                if (spawnEffect != null)
                 {
-                    var main = ps.main;
-                    main.useUnscaledTime = true;
-                }
-                foreach (AudioSource audio in spawnEffect.GetComponentsInChildren<AudioSource>(true))
-                {
-                    audio.pitch = 1f;
+                    foreach (ParticleSystem ps in spawnEffect.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        var main = ps.main;
+                        main.useUnscaledTime = true;
+                    }
                 }
             }
-        }
-        catch
-        {
-            // Best effort: never block enemy designation.
+            catch
+            {
+                // Best effort: never block enemy designation.
+            }
         }
         SandevistanEnemyBoost.DesignateEnemyOnSpawn(__instance.GetComponentInParent<Enemy>());
     }
@@ -728,9 +784,46 @@ internal static class Patches
         }
     }
 
-    public static void RiddenRocketSpeedPostfix(Grenade __instance, float __state)
+    public static Exception RiddenRocketSpeedPostfix(Grenade __instance, float __state, Exception __exception)
     {
-        __instance.rocketSpeed = __state;
+        if (__instance != null)
+        {
+            __instance.rocketSpeed = __state;
+        }
+        return __exception;
+    }
+
+    private static readonly FieldInfo InstructionLabelsField =
+        typeof(CodeInstruction).GetField("labels", BindingFlags.Instance | BindingFlags.Public);
+    private static readonly FieldInfo InstructionBlocksField =
+        typeof(CodeInstruction).GetField("blocks", BindingFlags.Instance | BindingFlags.Public);
+
+    internal static void MoveInstructionMetadata(CodeInstruction from, CodeInstruction to)
+    {
+        if (from == null || to == null)
+        {
+            return;
+        }
+        if (InstructionLabelsField?.GetValue(from) is IList fromLabels &&
+            InstructionLabelsField.GetValue(to) is IList toLabels &&
+            fromLabels.Count > 0)
+        {
+            foreach (object label in fromLabels)
+            {
+                toLabels.Add(label);
+            }
+            fromLabels.Clear();
+        }
+        if (InstructionBlocksField?.GetValue(from) is IList fromBlocks &&
+            InstructionBlocksField.GetValue(to) is IList toBlocks &&
+            fromBlocks.Count > 0)
+        {
+            foreach (object block in fromBlocks)
+            {
+                toBlocks.Add(block);
+            }
+            fromBlocks.Clear();
+        }
     }
 
     public static IEnumerable<CodeInstruction> ReplaceRiddenRocketTimeReads(
@@ -745,12 +838,16 @@ internal static class Patches
         {
             if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, deltaTimeGetter))
             {
-                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                CodeInstruction loadSelf = new CodeInstruction(OpCodes.Ldarg_0);
+                MoveInstructionMetadata(instruction, loadSelf);
+                yield return loadSelf;
                 instruction.operand = rocketDelta;
             }
             else if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, fixedDeltaTimeGetter))
             {
-                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                CodeInstruction loadSelf = new CodeInstruction(OpCodes.Ldarg_0);
+                MoveInstructionMetadata(instruction, loadSelf);
+                yield return loadSelf;
                 instruction.operand = rocketFixedDelta;
             }
             yield return instruction;
@@ -760,7 +857,7 @@ internal static class Patches
     // ---- Enemy Sandevistan scope ------------------------------------------
     // A boosted enemy runs on the player's clock. The scope prefix resolves the
     // factor once per method; the transpiled reads below use it.
-    internal sealed class EnemyScopeState
+    internal struct EnemyScopeState
     {
         internal SandevistanEnemyBoost Boost;
         internal float Factor;
@@ -781,11 +878,12 @@ internal static class Patches
         SandevistanEnemyBoost.CurrentRate = boost != null ? boost.Rate : 0f;
     }
 
-    public static void ExitEnemyScope(EnemyScopeState __state)
+    public static Exception ExitEnemyScope(EnemyScopeState __state, Exception __exception)
     {
         SandevistanEnemyBoost.CurrentBoost = __state.Boost;
         SandevistanEnemyBoost.CurrentFactor = __state.Factor;
         SandevistanEnemyBoost.CurrentRate = __state.Rate;
+        return __exception;
     }
 
     public static float EnemyDeltaTime => SandevistanEnemyBoost.CurrentFactor > 0f
@@ -1137,6 +1235,10 @@ internal static class Patches
         }
     }
 
+
+    private static readonly MethodInfo CachedExternalDeltaTimeGetter = FindExternalTimeGetter("playerDeltaTime");
+    private static readonly MethodInfo CachedExternalFixedDeltaTimeGetter = FindExternalTimeGetter("playerFixedDeltaTime");
+    private static readonly MethodInfo CachedExternalTimeScaleGetter = FindExternalTimeGetter("playerTimeScale");
 
     private static MethodInfo FindExternalTimeGetter(string propertyName)
     {

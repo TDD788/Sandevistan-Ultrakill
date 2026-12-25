@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -27,11 +28,30 @@ internal static class SandevistanPlayerVelocityScaler
 
     internal static bool HasPlayerCodeScope => _scopeDepth > 0;
 
+    private static readonly Dictionary<Type, FieldInfo> CoroutineOwnerFieldCache =
+        new Dictionary<Type, FieldInfo>();
+
+    internal static void Clear()
+    {
+        Restore();
+        _body = null;
+        _playerRoot = null;
+        _originalMaxAngularVelocity = 0f;
+        _appliedMaxAngularVelocity = 0f;
+        _maxAngularVelocityCaptured = false;
+    }
+
     internal static bool Bind(Component movement)
     {
         if (movement == null)
         {
             return false;
+        }
+
+        if (_body != null && _playerRoot == movement.transform)
+        {
+            SandevistanGroundState.Bind(movement, _body);
+            return true;
         }
 
         Rigidbody body = FindPlayerBody(movement);
@@ -138,7 +158,7 @@ internal static class SandevistanPlayerVelocityScaler
 
     internal static void EndDisplayRead(bool converted)
     {
-        if (!converted || _body == null || _body.isKinematic)
+        if (!converted || !SandevistanPlugin.IsActive || _body == null || _body.isKinematic)
         {
             return;
         }
@@ -394,38 +414,40 @@ internal static class SandevistanPlayerVelocityScaler
         }
 
         // Coroutine state machines are compiler-generated classes rather than
-        // Components. Their <>4__this field points back to the owning player
-        // component; checking it prevents enemy weapon coroutines from entering
-        // the player's velocity scope.
-        for (Type currentType = instance.GetType(); currentType != null; currentType = currentType.BaseType)
+        // Components. Cache their <>4__this field so MoveNext does zero
+        // reflection scanning and cannot falsely match non-player coroutines
+        // that merely hold a target reference to the player.
+        Type instanceType = instance.GetType();
+        if (!CoroutineOwnerFieldCache.TryGetValue(instanceType, out FieldInfo ownerField))
         {
-            FieldInfo[] fields = currentType.GetFields(
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-            foreach (FieldInfo field in fields)
+            ownerField = null;
+            for (Type currentType = instanceType; currentType != null; currentType = currentType.BaseType)
             {
-                if (field.IsStatic)
+                FieldInfo candidate = currentType.GetField(
+                    "<>4__this",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (candidate != null && typeof(Component).IsAssignableFrom(candidate.FieldType))
                 {
-                    continue;
-                }
-
-                object value;
-                try
-                {
-                    value = field.GetValue(instance);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-
-                if (value is Component owner && IsPlayerComponent(owner))
-                {
-                    return true;
+                    ownerField = candidate;
+                    break;
                 }
             }
+            CoroutineOwnerFieldCache[instanceType] = ownerField;
         }
 
-        return false;
+        if (ownerField == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return ownerField.GetValue(instance) is Component owner && IsPlayerComponent(owner);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static bool IsPlayerComponent(Component component)
