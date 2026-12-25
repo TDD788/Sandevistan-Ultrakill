@@ -50,6 +50,8 @@ internal static class CoinInteractionPatch
                 BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             if (method == null)
             {
+                UnityEngine.Debug.LogWarning(
+                    "[Sandevistan] Coin interaction method not found: " + type.Name + "." + methodName);
                 continue;
             }
 

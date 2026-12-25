@@ -2077,7 +2077,7 @@ public class SandevistanPlugin : BaseUnityPlugin
 			_hasAppliedTimeSettings = false;
 			SuspendSourceBhop();
 			_cyberpsychosisActive = _cyberpsychosisEnabled.Value &&
-				UnityEngine.Random.value < Mathf.Clamp01(_cyberpsychosisChance.Value);
+				SandevistanEnemyBoost.NextEntropyUnitInterval() < Mathf.Clamp01(_cyberpsychosisChance.Value); // OS entropy, shared with enemy spawn designation
 			if (_cyberpsychosisActive)
 			{
 				_energyRemaining = _cyberpsychosisClip != null

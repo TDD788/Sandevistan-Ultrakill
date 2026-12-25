@@ -473,7 +473,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         ApplyDesignatedBoost(enemy);
     }
 
-    private static float NextEntropyUnitInterval()
+    internal static float NextEntropyUnitInterval()
     {
         // RandomNumberGenerator reads OS entropy rather than Unity's seeded PRNG.
         // Divide by 2^32 to produce a value in [0, 1), without a 1.0 endpoint.
