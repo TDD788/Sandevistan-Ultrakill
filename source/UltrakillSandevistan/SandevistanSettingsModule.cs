@@ -276,6 +276,7 @@ public sealed class SandevistanSettingsModule : Module
             case "PlayerSpeedRatio": PlayerSpeedRatio.SetValue(value); break;
             case "EnemySandevistanEnabled":
             case "EnemySandevistanChance":
+            case "EnemyGlow":
             case "CyberpsychosisEnabled":
             case "CyberpsychosisChance":
             case "CyberpsychosisPlayerSpeed":

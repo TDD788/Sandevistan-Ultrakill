@@ -671,6 +671,13 @@ internal sealed class SandevistanEnemyDesignation : MonoBehaviour
         {
             return;
         }
+        // Glow is opt-in (Enemies.EnemyGlow, default false). When disabled the
+        // enemy keeps its normal materials so the view is not obstructed when aiming.
+        if (!SandevistanPlugin.EnemyGlowEnabled)
+        {
+            _glowApplied = true;
+            return;
+        }
         Color temporalColor = new Color(0.06f, 0.85f, 1f, 1f);
         foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
         {

@@ -137,6 +137,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 	internal static bool EnemySandevistanEnabled => _instance != null && _instance._enemySandevistanEnabled.Value;
 
+	internal static bool EnemyGlowEnabled => _instance != null && _instance._enemyGlow.Value;
+
 	internal static float WorldTimeRatio
 	{
 		get
@@ -192,6 +194,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 	private SandevistanConfig.ConfigEntry<bool> _enemySandevistanEnabled;
 	private SandevistanConfig.ConfigEntry<float> _enemySandevistanChance;
+	private SandevistanConfig.ConfigEntry<bool> _enemyGlow;
 
 	private SandevistanConfig.ConfigEntry<bool> _cyberpsychosisEnabled;
 	private SandevistanConfig.ConfigEntry<float> _cyberpsychosisChance;
@@ -510,6 +513,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"Allow enemies permanently designated at spawn to use their own Sandevistan while the player's is active.");
 		_enemySandevistanChance = SandevistanConfig.Bind<float>("Enemies", "SandevistanChance", 0.10f,
 			new ConfigDescription("One OS-entropy roll when each enemy spawns (0.10 = 10%). The result is kept for that enemy's lifetime and is never rerolled on activation.", new AcceptableValueRange<float>(0f, 1f)));
+		_enemyGlow = SandevistanConfig.Bind<bool>("Enemies", "EnemyGlow", false,
+			"Show the cyan emission glow on boosted enemies. Disabled by default to avoid obstructing the view when aiming.");
 		_cyberpsychosisEnabled = SandevistanConfig.Bind<bool>("Cyberpsychosis", "Enabled", true,
 			"Rare cyberpsychosis event when activating Sandevistan.");
 		_cyberpsychosisChance = SandevistanConfig.Bind<float>("Cyberpsychosis", "Chance", 0.05f,
@@ -621,6 +626,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("PlayerSpeedRatio", _playerSpeedFactor);
 		TrackConfigEntry("EnemySandevistanEnabled", _enemySandevistanEnabled);
 		TrackConfigEntry("EnemySandevistanChance", _enemySandevistanChance);
+		TrackConfigEntry("EnemyGlow", _enemyGlow);
 		TrackConfigEntry("CyberpsychosisEnabled", _cyberpsychosisEnabled);
 		TrackConfigEntry("CyberpsychosisChance", _cyberpsychosisChance);
 		TrackConfigEntry("CyberpsychosisPlayerSpeed", _cyberpsychosisPlayerSpeed);
@@ -679,7 +685,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			Logger.LogWarning("Sandevistan settings sync failed: " + exception.Message);
 		}
 		SandevistanConfig.Save();
-		_configMenu = new SandevistanConfigMenu(_configMenuKey, _toggleKey);
+		_configMenu = new SandevistanConfigMenu(_configMenuKey, _toggleKey,
+			BreathRatio, () => IsActive);
 		((Object)((Component)this).gameObject).hideFlags = (HideFlags)61;
 		_origFixedDelta = Time.fixedDeltaTime > TimeEpsilon ? Time.fixedDeltaTime : 0.02f;
 		_hasAppliedTimeSettings = false;
@@ -864,6 +871,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"PlayerSpeedRatio" => plugin._playerSpeedFactor.Value,
 			"EnemySandevistanEnabled" => plugin._enemySandevistanEnabled.Value,
 			"EnemySandevistanChance" => plugin._enemySandevistanChance.Value,
+			"EnemyGlow" => plugin._enemyGlow.Value,
 			"CyberpsychosisEnabled" => plugin._cyberpsychosisEnabled.Value,
 			"CyberpsychosisChance" => plugin._cyberpsychosisChance.Value,
 			"CyberpsychosisPlayerSpeed" => plugin._cyberpsychosisPlayerSpeed.Value,
@@ -949,6 +957,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			case "PlayerSpeedRatio": plugin._playerSpeedFactor.Value = ParseFiniteFloat(value); break;
 			case "EnemySandevistanEnabled": plugin._enemySandevistanEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
 			case "EnemySandevistanChance": plugin._enemySandevistanChance.Value = ParseFiniteFloat(value); break;
+			case "EnemyGlow": plugin._enemyGlow.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
 			case "CyberpsychosisEnabled": plugin._cyberpsychosisEnabled.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
 			case "CyberpsychosisChance": plugin._cyberpsychosisChance.Value = ParseFiniteFloat(value); break;
 			case "CyberpsychosisPlayerSpeed": plugin._cyberpsychosisPlayerSpeed.Value = ParseFiniteFloat(value); break;
