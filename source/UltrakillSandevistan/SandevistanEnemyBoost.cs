@@ -83,7 +83,10 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     private void Awake()
     {
-        _time = Time.time;
+        SandevistanEnemyDesignation saved = GetComponent<SandevistanEnemyDesignation>();
+        float offset = saved != null ? saved.ClockOffset : 0f;
+        _time = Time.time + offset;
+        RebaseTimeSinceFields(offset);
         _enemy = GetComponent<Enemy>();
         if (_enemy != null && DefaultSpeedField != null)
         {
@@ -169,8 +172,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     private void FixedUpdate()
     {
-        if (!_captured || !SandevistanPlugin.IsActive ||
-            (_enemy != null && _enemy.grounded))
+        if (!_captured || !SandevistanPlugin.IsActive || IsSupported())
         {
             return;
         }
@@ -196,6 +198,38 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
                 body.AddForce(Physics.gravity * additionalGravityScale, ForceMode.Acceleration);
             }
         }
+    }
+
+    private static readonly RaycastHit[] GroundHits = new RaycastHit[16];
+    private Collider _bodyCollider;
+
+    // Enemy.grounded can stay true for part of a leap. Without the extra gravity
+    // the enemy flies flat and then drops when the flag finally changes.
+    private bool IsSupported()
+    {
+        if (_enemy == null)
+        {
+            return false;
+        }
+        if (_bodyCollider == null || !_bodyCollider.enabled)
+        {
+            _bodyCollider = GetComponent<Collider>();
+        }
+        if (_bodyCollider == null || !_bodyCollider.enabled)
+        {
+            return _enemy.grounded;
+        }
+        Bounds bounds = _bodyCollider.bounds;
+        int count = Physics.RaycastNonAlloc(bounds.center, Vector3.down, GroundHits, bounds.extents.y + 0.35f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            if (!GroundHits[i].collider.transform.IsChildOf(transform))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     internal void RecaptureBaseMotion()
@@ -250,7 +284,9 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     private void Restore()
     {
-        if (!_captured || Time.timeScale <= 0.0001f)
+        // Restore even while paused; otherwise the boosted values would be
+        // captured as the new base next time and compound.
+        if (!_captured)
         {
             return;
         }
@@ -268,7 +304,12 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             DefaultSpeedField.SetValue(_enemy, _baseDefaultSpeed);
         }
-        RebaseTimeSinceFields();
+        SandevistanEnemyDesignation designation = GetComponent<SandevistanEnemyDesignation>();
+        if (designation != null)
+        {
+            designation.ClockOffset = _time - Time.time;
+        }
+        RebaseTimeSinceFields(Time.time - _time);
         // Nota: no se restaura el marcador visual (ApplyVisualMarker) aquí, de
         // modo que el glow/brillo del enemigo sandevistado persiste entre
         // activaciones/desactivaciones del Sandevistan.
@@ -287,7 +328,6 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             return;
         }
         _captured = true;
-        _time = Time.time;
         float factor = Factor;
         if (_agent != null)
         {
@@ -324,9 +364,8 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         designation.ApplyPersistentGlow();
     }
 
-    private void RebaseTimeSinceFields()
+    private void RebaseTimeSinceFields(float worldOffset)
     {
-        float worldOffset = Time.time - _time;
         if (Mathf.Abs(worldOffset) <= 0.0001f)
         {
             return;
@@ -426,6 +465,26 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         return null;
     }
 
+    internal static Component OwnerOf(object instance)
+    {
+        if (instance is Component direct)
+        {
+            return direct;
+        }
+        if (instance == null)
+        {
+            return null;
+        }
+        foreach (FieldInfo field in GetComponentFields(instance.GetType()))
+        {
+            if (field.GetValue(instance) is Component owner && owner != null)
+            {
+                return owner;
+            }
+        }
+        return null;
+    }
+
     internal static float FactorFor(Component component)
     {
         if (component == null || !SandevistanPlugin.IsActive)
@@ -451,6 +510,9 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     // Called once from EnemyIdentifier.Awake. The designation belongs to the
     // enemy, not to a Sandevistan activation, so it survives every on/off cycle.
+    // The boost itself is NOT applied here: enemies spawn at normal speed even
+    // while Sandevistan is active. The boost is applied by RefreshDesignatedEnemies
+    // when Sandevistan activates (SetActive) or on the next activation cycle.
     internal static void DesignateEnemyOnSpawn(Enemy enemy)
     {
         if (enemy == null)
@@ -470,7 +532,9 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
                 " selected=" + designation.IsSandevistan);
         }
 
-        ApplyDesignatedBoost(enemy);
+        // Do not call ApplyDesignatedBoost here. Newly spawned enemies always
+        // start at normal world speed; the boost kicks in only when Sandevistan
+        // is already active and RefreshDesignatedEnemies is called.
     }
 
     internal static float NextEntropyUnitInterval()
@@ -551,7 +615,8 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
 
     internal static void ClearAll()
     {
-        Patches.CancelAllPendingEnemyInvokes();
+        // Pending AI invokes are NOT cancelled: many enemies drive movement with
+        // self-rescheduling invokes, so dropping one stops their logic for good.
         for (int i = Active.Count - 1; i >= 0; i--)
         {
             SandevistanEnemyBoost boost = Active[i];
@@ -582,6 +647,18 @@ internal sealed class SandevistanEnemyDesignation : MonoBehaviour
     private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
     internal bool IsSandevistan;
+    // How far this enemy's own clock is ahead of the world clock.
+    internal float ClockOffset;
+
+    /// <summary>The Sandevistan enemy that owns a script or coroutine, or null.</summary>
+    internal static SandevistanEnemyDesignation For(object instance)
+    {
+        Component owner = SandevistanEnemyBoost.OwnerOf(instance);
+        SandevistanEnemyDesignation found = owner != null
+            ? owner.GetComponentInParent<SandevistanEnemyDesignation>()
+            : null;
+        return found != null && found.IsSandevistan ? found : null;
+    }
     private bool _glowApplied;
     private readonly List<Material> _ownedMaterials = new List<Material>();
     private readonly Dictionary<Material, Material> _clonedBySource = new Dictionary<Material, Material>();
