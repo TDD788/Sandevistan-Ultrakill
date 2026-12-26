@@ -244,6 +244,9 @@ internal static class Patches
     public static float PlatformerAbsoluteFixedTime =>
         SandevistanPlayerVelocityScaler.HasPlayerCodeScope ? PlayerAbsoluteFixedTime : Time.fixedTime;
 
+    /// <summary>Delta time for blood healing: real-time while Sandevistan is active, world time otherwise.</summary>
+    public static float BloodDeltaTime => SandevistanPlugin.IsActive ? Time.unscaledDeltaTime : Time.deltaTime;
+
     public static float PlatformerTimeSinceElapsed(TimeSince timeSince)
     {
         return SandevistanPlayerVelocityScaler.HasPlayerCodeScope
@@ -350,6 +353,46 @@ internal static class Patches
             {
                 instruction.operand = playerWait;
                 RewrittenTimeCalls++;
+            }
+            yield return instruction;
+        }
+    }
+
+    public static IEnumerable<CodeInstruction> ReplaceBloodTimeReads(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo deltaTimeGetter = AccessTools.PropertyGetter(typeof(Time), nameof(Time.deltaTime));
+        MethodInfo bloodDelta = AccessTools.PropertyGetter(typeof(Patches), nameof(Patches.BloodDeltaTime));
+        MethodInfo invoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) });
+        MethodInfo playerInvoke = AccessTools.Method(typeof(Patches), nameof(Patches.InvokePlayer));
+        MethodInfo cancelInvoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) });
+        MethodInfo playerCancel = AccessTools.Method(typeof(Patches), nameof(Patches.CancelPlayerArmamentInvoke));
+        ConstructorInfo waitForSeconds = AccessTools.Constructor(typeof(WaitForSeconds), new[] { typeof(float) });
+        ConstructorInfo playerWait = AccessTools.Constructor(typeof(PlayerWaitForSeconds), new[] { typeof(float) });
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)
+            {
+                if (Equals(instruction.operand, deltaTimeGetter) && bloodDelta != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = bloodDelta;
+                }
+                else if (Equals(instruction.operand, invoke) && playerInvoke != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerInvoke;
+                }
+                else if (Equals(instruction.operand, cancelInvoke) && playerCancel != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerCancel;
+                }
+            }
+            else if (instruction.opcode == OpCodes.Newobj && Equals(instruction.operand, waitForSeconds) && playerWait != null)
+            {
+                instruction.operand = playerWait;
             }
             yield return instruction;
         }

@@ -156,6 +156,7 @@ public partial class SandevistanPlugin
 		PatchExternalCameraMod();
 		_playerPatchAttempted = true;
 		_playerPatched = patchedFixedUpdate && patchedMethodCount > 0;
+		PatchBloodClasses(gameAssembly);
 		TryPatchSpeedometer();
 		TryPatchGroundState();
 		if (_playerPatched)
@@ -243,6 +244,43 @@ public partial class SandevistanPlugin
 		catch (Exception exception)
 		{
 			Logger.LogWarning("Could not install the ground state assist: " + exception.Message);
+		}
+	}
+
+	private void PatchBloodClasses(Assembly gameAssembly)
+	{
+		if (_harmony == null)
+		{
+			return;
+		}
+		foreach (string typeName in new[] { "BloodAbsorber", "BloodFiller" })
+		{
+			Type type = gameAssembly.GetType(typeName) ?? FindTypeBySimpleName(gameAssembly, typeName);
+			if (type == null)
+			{
+				Logger.LogWarning("Blood healing timing class not found: " + typeName);
+				continue;
+			}
+			int patched = 0;
+			foreach (MethodInfo method in type.GetMethods(
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+				{
+					continue;
+				}
+				try
+				{
+					_harmony.Patch(method, transpiler: new HarmonyMethod(
+						typeof(Patches).GetMethod(nameof(Patches.ReplaceBloodTimeReads))));
+					patched++;
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not patch blood healing timing " + typeName + "." + method.Name + ": " + exception.Message);
+				}
+			}
+			Logger.LogInfo("Blood healing timing installed on " + patched + " " + typeName + " methods (real-time while Sandevistan is active).");
 		}
 	}
 

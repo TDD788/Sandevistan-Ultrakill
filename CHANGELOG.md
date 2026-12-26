@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.4.2 -- 2026-12-25
+
+### Fixed
+- Blood healing runs on real time while Sandevistan is active instead of the slowed world clock, so blood healing feels normal again.
+- Coin redirect delay no longer forces a fixed 0.5 s override on Revolver reflect while Sandevistan is active: parrying the coin feels responsive again.
+- Version bumped to 3.4.2 across manifest, plugin, Thunderstore config and release validator.
+
+## 3.4.1 -- 2026-12-25
+
+### Fixed
+- Coin redirect delay no longer forces a fixed 0.5 s override on Revolver reflect while Sandevistan is active: parrying the coin feels responsive again.
+- Version bumped to 3.4.1 across manifest, plugin, Thunderstore config and release validator.
+
 ## 3.4.0 -- 2026-12-25
 
 ### Version bump
