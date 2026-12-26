@@ -1,5 +1,5 @@
 name = "Sandevistan"
 author = "TDD788"
-version_number = "3.4.2"
+version_number = "3.4.3"
 website_url = "https://github.com/TDD788/Sandevistan-Ultrakill"
 description = "Sandevistan-style time manipulation for ULTRAKILL: the world slows, the player keeps a separate clock, and rare activations trigger cyberpsychosis."

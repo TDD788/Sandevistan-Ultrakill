@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.3 -- 2026-12-25
+
+### Fixed
+- Boosted airborne enemies no longer stay floating/stuck after Sandevistan ends: on boost restore, rigidbody velocities are converted back from boosted-physical to logical speed (same inverse as the player scaler).
+- Version bumped to 3.4.3 across manifest, plugin, Thunderstore config and release validator.
+
 ## 3.4.2 -- 2026-12-25
 
 ### Fixed

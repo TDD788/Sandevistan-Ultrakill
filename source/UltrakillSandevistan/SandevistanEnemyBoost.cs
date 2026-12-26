@@ -51,6 +51,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
     private SandevistanRibbon _projectileTrail;
     private float _time;
     private float _nextDiagnosticAt;
+    private float _lastFactor = 1f;
 
     internal float Rate
     {
@@ -116,6 +117,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         {
             _projectileTrail = new SandevistanRibbon(lines: 1, skipNewest: 0);
         }
+        _lastFactor = Factor;
         if (!Active.Contains(this))
         {
             Active.Add(this);
@@ -130,6 +132,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         }
         _time += Time.unscaledDeltaTime * Rate;
         float factor = Factor;
+        _lastFactor = factor;
         if (_agent != null)
         {
             _agent.speed = _baseSpeed * factor;
@@ -311,6 +314,19 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             designation.ClockOffset = _time - Time.time;
         }
         RebaseTimeSinceFields(Time.time - _time);
+        // BoostedSetVelocity stored velocity * factor (physical). On exit we must
+        // convert back to logical velocity or the leftover physical value makes
+        // airborne enemies shoot off or hover when Sandevistan ends.
+        if (_lastFactor > 0.0001f && !Mathf.Approximately(_lastFactor, 1f))
+        {
+            float inverse = 1f / _lastFactor;
+            Rigidbody[] bodies = GetComponentsInChildren<Rigidbody>(true);
+            foreach (Rigidbody body in bodies)
+            {
+                if (body == null || body.isKinematic) continue;
+                body.velocity *= inverse;
+            }
+        }
         // Nota: no se restaura el marcador visual (ApplyVisualMarker) aquí, de
         // modo que el glow/brillo del enemigo sandevistado persiste entre
         // activaciones/desactivaciones del Sandevistan.
@@ -330,6 +346,7 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
         }
         _captured = true;
         float factor = Factor;
+        _lastFactor = factor;
         if (_agent != null)
         {
             _agent.speed = _baseSpeed * factor;
