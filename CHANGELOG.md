@@ -11,6 +11,7 @@
 - A failed player bind is retried instead of being treated as ready.
 - Config menu numeric fields accept decimals (dot or comma).
 - Coin redirect delay now defaults to 0 (original game timing).
+- Minimum energy to activate: Sandevistan won't turn on below `MinEnergySeconds` (default 1s), preventing activation with a nearly-empty reserve.
 
 ## 3.4.3 -- 2026-12-25
 

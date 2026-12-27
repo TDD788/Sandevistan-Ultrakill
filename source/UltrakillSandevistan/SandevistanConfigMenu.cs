@@ -633,6 +633,7 @@ internal sealed class SandevistanConfigMenu
             case "Combat.CoinRedirectDelaySeconds": min = 0f; max = 2f; return;
             case "Energy.CapacitySeconds": min = 1f; max = 60f; return;
             case "Energy.RechargeSeconds": min = 1f; max = 120f; return;
+            case "Energy.MinEnergySeconds": min = 0f; max = 60f; return;
             case "Trail.SampleInterval": min = 0.02f; max = 0.2f; return;
             case "Trail.AfterimageLifetime": min = 0.08f; max = 2f; return;
             case "Trail.AfterimageCount": min = 1f; max = 150f; return;

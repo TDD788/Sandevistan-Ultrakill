@@ -207,6 +207,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 	private SandevistanConfig.ConfigEntry<float> _maxEnergySeconds;
 
 	private SandevistanConfig.ConfigEntry<float> _rechargeSeconds;
+	private SandevistanConfig.ConfigEntry<float> _minEnergySeconds;
 
 	private SandevistanConfig.ConfigEntry<float> _trailInterval;
 
@@ -533,6 +534,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			new ConfigDescription("Maximum continuous activation time in seconds.", new AcceptableValueRange<float>(1f, 60f)));
 		_rechargeSeconds = SandevistanConfig.Bind<float>("Energy", "RechargeSeconds", 8f,
 			new ConfigDescription("Time required to fully recharge the energy reserve.", new AcceptableValueRange<float>(1f, 120f)));
+		_minEnergySeconds = SandevistanConfig.Bind<float>("Energy", "MinEnergySeconds", 1f,
+			new ConfigDescription("Minimum energy required to activate Sandevistan. Prevents activating with a nearly-empty reserve.", new AcceptableValueRange<float>(0f, 60f)));
 		_trailInterval = SandevistanConfig.Bind<float>("Trail", "SampleInterval", 0.03f,
 			new ConfigDescription("Real-time interval between afterimage samples, in seconds. Higher = better performance.", new AcceptableValueRange<float>(0.02f, 0.2f)));
 		_fadeDuration = SandevistanConfig.Bind<float>("Trail", "AfterimageLifetime", 1.2f,
@@ -636,6 +639,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("CoinRedirectDelaySeconds", _coinRedirectDelaySeconds);
 		TrackConfigEntry("CapacitySeconds", _maxEnergySeconds);
 		TrackConfigEntry("RechargeSeconds", _rechargeSeconds);
+		TrackConfigEntry("MinEnergySeconds", _minEnergySeconds);
 		TrackConfigEntry("SampleInterval", _trailInterval, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageLifetime", _fadeDuration, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageCount", _maxGhosts, ApplyVisualSettings);
@@ -881,6 +885,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"CoinRedirectDelaySeconds" => plugin._coinRedirectDelaySeconds.Value,
 			"CapacitySeconds" => plugin._maxEnergySeconds.Value,
 			"RechargeSeconds" => plugin._rechargeSeconds.Value,
+			"MinEnergySeconds" => plugin._minEnergySeconds.Value,
 			"SampleInterval" => plugin._trailInterval.Value,
 			"AfterimageLifetime" => plugin._fadeDuration.Value,
 			"AfterimageCount" => plugin._maxGhosts.Value,
@@ -967,6 +972,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			case "CoinRedirectDelaySeconds": plugin._coinRedirectDelaySeconds.Value = ParseFiniteFloat(value); break;
 			case "CapacitySeconds": plugin._maxEnergySeconds.Value = ParseFiniteFloat(value); break;
 			case "RechargeSeconds": plugin._rechargeSeconds.Value = ParseFiniteFloat(value); break;
+			case "MinEnergySeconds": plugin._minEnergySeconds.Value = ParseFiniteFloat(value); break;
 			case "SampleInterval": plugin._trailInterval.Value = ParseFiniteFloat(value); break;
 			case "AfterimageLifetime": plugin._fadeDuration.Value = ParseFiniteFloat(value); break;
 			case "AfterimageCount": plugin._maxGhosts.Value = ParseIntInvariant(value); break;
@@ -2055,7 +2061,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 	private void SetActive(bool on, bool playSound)
 	{
-		if (on && (_energyRemaining <= 0f || Time.timeScale <= TimeEpsilon))
+		if (on && (_energyRemaining < _minEnergySeconds.Value || Time.timeScale <= TimeEpsilon))
 		{
 			return;
 		}
