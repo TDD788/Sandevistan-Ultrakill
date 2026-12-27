@@ -512,7 +512,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		_targetTimeScale = SandevistanConfig.Bind<float>("Time", "EnemyWorldRatio", 0.01f,
 			new ConfigDescription("World time ratio while Sandevistan is active.", new AcceptableValueRange<float>(0.01f, 0.9f)));
 		_playerSpeedFactor = SandevistanConfig.Bind<float>("Time", "PlayerSpeedRatio", 0.95f,
-			new ConfigDescription("Player temporal rate only. Does not change jump force, gravity, acceleration, or movement physics parameters.", new AcceptableValueRange<float>(0.4f, 1f)));
+			new ConfigDescription("Player speed ratio while Sandevistan is active. 1.0 = real-time speed; lower values make the player move and act slower.", new AcceptableValueRange<float>(0.4f, 1f)));
 		_debugLog = SandevistanConfig.Bind<bool>("Debug", "DebugLog", false, "Log diagnostic movement and timing information.");
 		_visualsEnabled = SandevistanConfig.Bind<bool>("Visuals", "Enabled", true, "Master switch for Sandevistan visual effects.");
 		_afterimagesEnabled = SandevistanConfig.Bind<bool>("Trail", "Enabled", true, "Enable the player afterimage trail.");
@@ -1495,9 +1495,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		}
 		if (IsActive)
 		{
-			// Player always runs at real-time speed (1.0).
-			PlayerDeltaFactor = 1f;
-			PlayerFixedDeltaFactor = 1f;
+			// Player runs at the configured speed ratio, not always 1.0.
+			PlayerDeltaFactor = EffectivePlayerSpeedRatio();
+			PlayerFixedDeltaFactor = EffectivePlayerSpeedRatio();
 			if (Time.timeScale > TimeEpsilon)
 			{
 				_playerTime += Time.unscaledDeltaTime * PlayerDeltaFactor;
@@ -2152,9 +2152,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 					", mandatory " + _energyRemaining.ToString("0.000") + "s. Death when it ends. Clip=" +
 					(_cyberpsychosisClip != null ? _cyberpsychosisClip.length.ToString("0.000") : "fallback"));
 			}
-			// Player always runs at real-time speed (1.0), independently of the slowed world clock.
-			PlayerDeltaFactor = 1f;
-			PlayerFixedDeltaFactor = 1f;
+			// Player runs at the configured speed ratio, not always 1.0.
+			PlayerDeltaFactor = EffectivePlayerSpeedRatio();
+			PlayerFixedDeltaFactor = EffectivePlayerSpeedRatio();
 			IsActive = true;
 			float worldRatio = Mathf.Clamp(_targetTimeScale.Value, _playerPatched ? 0.01f : 0.55f, 0.9f);
 			// World runs at the configured ratio (slow motion). The player stays at real-time

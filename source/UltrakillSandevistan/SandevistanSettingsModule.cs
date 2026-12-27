@@ -98,7 +98,7 @@ public sealed class SandevistanSettingsModule : Module
 
         SettingGroup time = CreateGroup("time", "Time", "Controls the temporal ratios. World and player time are independent; player physics keeps ULTRAKILL's defaults.");
         EnemyWorldRatio = Register("EnemyWorldRatio", "World time ratio", "How fast the world moves while Sandevistan is active. 0.01 is 1% speed.", 0.01f, 0.01f, 0.9f, time);
-        PlayerSpeedRatio = Register("PlayerSpeedRatio", "Player time ratio", "Temporal rate used by the player's patched update methods.", 0.95f, 0.4f, 1f, time);
+        PlayerSpeedRatio = Register("PlayerSpeedRatio", "Player time ratio", "Player speed ratio while Sandevistan is active. 1.0 = real-time speed; lower values make the player move and act slower.", 0.95f, 0.4f, 1f, time);
 
         SettingGroup energy = CreateGroup("energy", "Energy", "Activation capacity and recharge timing.");
         CapacitySeconds = Register("CapacitySeconds", "Capacity", "Maximum continuous activation time in seconds.", 6f, 1f, 60f, energy);

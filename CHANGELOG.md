@@ -13,6 +13,7 @@
 - Coin redirect delay now defaults to 0 (original game timing).
 - Minimum energy to activate: Sandevistan won't turn on below `MinEnergySeconds` (default 1s), preventing activation with a nearly-empty reserve.
 - Neural overload replaces the flat 5 % cyberpsychosis roll: chance climbs with repeated activation (`NeuralOverloadBaseChance` + `overload × NeuralOverloadFactor`) and decays while Sandevistan is off (`NeuralOverloadDecayRate`).
+- Honest menu: `PlayerSpeedRatio` now really changes the player's speed while Sandevistan is active (was only affecting animations). 1.0 = real-time speed; lower values make the player move and act slower.
 
 ## 3.4.3 -- 2026-12-25
 
