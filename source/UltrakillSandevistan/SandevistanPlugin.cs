@@ -353,6 +353,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 	private float _lockoutUntil;
 	private GUIStyle _hudTextStyle;
 	private GUIStyle _activationStyle;
+	private GUIStyle _energyBarTextStyle;
 
 	private float _origTimeScale = 1f;
 
@@ -1717,6 +1718,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		DrawActivationPulse();
 		EnsureHudStyles();
 		DrawActivationBanner();
+		DrawEnergyBar();
 		_configMenu?.Draw();
 	}
 
@@ -1920,6 +1922,18 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 				alignment = TextAnchor.MiddleCenter
 			};
 		}
+		if (_energyBarTextStyle == null)
+		{
+			// Scale energy-bar text with screen height so it stays readable at 4K.
+			float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+			_energyBarTextStyle = new GUIStyle(GUI.skin.label)
+			{
+				fontSize = Mathf.RoundToInt(12f * scale),
+				fontStyle = FontStyle.Bold,
+				alignment = TextAnchor.MiddleCenter
+			};
+			_energyBarTextStyle.normal.textColor = Color.white;
+		}
 	}
 
 	private void DrawActivationBanner()
@@ -1969,6 +1983,40 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		DrawHudText(titleRect, SandevistanCyberFx.Corrupt(title, scramble), _activationStyle, accent);
 		int letters = Mathf.Clamp(Mathf.FloorToInt((age - 0.2f) * 70f), 0, subtitle.Length);
 		DrawHudText(new Rect(textX, y + 29f, fullWidth - 16f, 13f), subtitle.Substring(0, letters), _hudTextStyle, new Color(0.76f, 0.9f, 1f, fade));
+	}
+
+	/// <summary>Own energy bar drawn in the menu's neon style, always visible.</summary>
+	private void DrawEnergyBar()
+	{
+		if (Event.current.type != EventType.Repaint)
+		{
+			return;
+		}
+		float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+		float barW = 220f * scale;
+		float barH = 16f * scale;
+		float x = (Screen.width - barW) * 0.5f;
+		float y = Screen.height - 70f * scale;
+
+		float capacity = _maxEnergySeconds.Value > 0f ? _maxEnergySeconds.Value : 6f;
+		float pct = capacity > 0f ? Mathf.Clamp01(_energyRemaining / capacity) : 0f;
+
+		Color barColor = pct > 0.5f
+			? new Color(0.2f, 0.85f, 1f, 0.9f)
+			: (pct > 0.25f ? new Color(1f, 0.75f, 0.1f, 0.9f) : new Color(1f, 0.15f, 0.2f, 0.9f));
+
+		// Background.
+		DrawHudRect(new Rect(x, y, barW, barH), new Color(0f, 0f, 0f, 0.55f));
+		// Border.
+		DrawHudRect(new Rect(x, y, barW, 2f * scale), new Color(0.2f, 0.85f, 1f, 0.8f));
+		DrawHudRect(new Rect(x, y + barH - 2f * scale, barW, 2f * scale), new Color(0.2f, 0.85f, 1f, 0.8f));
+		DrawHudRect(new Rect(x, y, 2f * scale, barH), new Color(0.2f, 0.85f, 1f, 0.8f));
+		DrawHudRect(new Rect(x + barW - 2f * scale, y, 2f * scale, barH), new Color(0.2f, 0.85f, 1f, 0.8f));
+		// Fill.
+		DrawHudRect(new Rect(x, y, barW * pct, barH), barColor);
+		// Label.
+		string label = Mathf.CeilToInt(_energyRemaining).ToString() + "s / " + Mathf.CeilToInt(capacity).ToString() + "s";
+		DrawHudText(new Rect(x, y - 18f * scale, barW, 16f * scale), label, _energyBarTextStyle, Color.white);
 	}
 
 	private static void DrawHudText(Rect rect, string text, GUIStyle style, Color color)
