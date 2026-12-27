@@ -204,6 +204,14 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 	private SandevistanConfig.ConfigEntry<float> _cyberpsychosisLockoutSeconds;
 	private SandevistanConfig.ConfigEntry<float> _coinRedirectDelaySeconds;
 
+	// Neural overload: the more you spam Sandevistan, the higher the cyberpsychosis
+	// risk climbs. It decays while Sandevistan is off, turning the roll into a
+	// decision instead of a flat 5 % lottery.
+	private SandevistanConfig.ConfigEntry<float> _neuralOverloadBaseChance;
+	private SandevistanConfig.ConfigEntry<float> _neuralOverloadFactor;
+	private SandevistanConfig.ConfigEntry<float> _neuralOverloadDecayRate;
+	private float _neuralOverload;
+
 	private SandevistanConfig.ConfigEntry<float> _maxEnergySeconds;
 
 	private SandevistanConfig.ConfigEntry<float> _rechargeSeconds;
@@ -530,6 +538,12 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			new ConfigDescription("Seconds the player cannot reactivate Sandevistan after cyberpsychosis ends without death (only when KillOnEmpty is false).", new AcceptableValueRange<float>(1f, 120f)));
 		_coinRedirectDelaySeconds = SandevistanConfig.Bind<float>("Combat", "CoinRedirectDelaySeconds", 0f,
 			new ConfigDescription("Seconds before a coin redirect (to an enemy or the next coin) fires while Sandevistan is active. 0 keeps the game's original timing.", new AcceptableValueRange<float>(0f, 2f)));
+		_neuralOverloadBaseChance = SandevistanConfig.Bind<float>("Cyberpsychosis", "NeuralOverloadBaseChance", 0.05f,
+			new ConfigDescription("Base cyberpsychosis probability with no neural overload (0.05 = 5%).", new AcceptableValueRange<float>(0f, 1f)));
+		_neuralOverloadFactor = SandevistanConfig.Bind<float>("Cyberpsychosis", "NeuralOverloadFactor", 0.3f,
+			new ConfigDescription("How much each point of neural overload raises cyberpsychosis chance.", new AcceptableValueRange<float>(0f, 1f)));
+		_neuralOverloadDecayRate = SandevistanConfig.Bind<float>("Cyberpsychosis", "NeuralOverloadDecayRate", 0.1f,
+			new ConfigDescription("Neural overload decay per second while Sandevistan is off.", new AcceptableValueRange<float>(0f, 5f)));
 		_maxEnergySeconds = SandevistanConfig.Bind<float>("Energy", "CapacitySeconds", 6f,
 			new ConfigDescription("Maximum continuous activation time in seconds.", new AcceptableValueRange<float>(1f, 60f)));
 		_rechargeSeconds = SandevistanConfig.Bind<float>("Energy", "RechargeSeconds", 8f,
@@ -637,6 +651,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("CyberpsychosisKillOnEmpty", _cyberpsychosisKillOnEmpty);
 		TrackConfigEntry("CyberpsychosisLockoutSeconds", _cyberpsychosisLockoutSeconds);
 		TrackConfigEntry("CoinRedirectDelaySeconds", _coinRedirectDelaySeconds);
+		TrackConfigEntry("NeuralOverloadBaseChance", _neuralOverloadBaseChance);
+		TrackConfigEntry("NeuralOverloadFactor", _neuralOverloadFactor);
+		TrackConfigEntry("NeuralOverloadDecayRate", _neuralOverloadDecayRate);
 		TrackConfigEntry("CapacitySeconds", _maxEnergySeconds);
 		TrackConfigEntry("RechargeSeconds", _rechargeSeconds);
 		TrackConfigEntry("MinEnergySeconds", _minEnergySeconds);
@@ -883,6 +900,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"CyberpsychosisKillOnEmpty" => plugin._cyberpsychosisKillOnEmpty.Value,
 			"CyberpsychosisLockoutSeconds" => plugin._cyberpsychosisLockoutSeconds.Value,
 			"CoinRedirectDelaySeconds" => plugin._coinRedirectDelaySeconds.Value,
+			"NeuralOverloadBaseChance" => plugin._neuralOverloadBaseChance.Value,
+			"NeuralOverloadFactor" => plugin._neuralOverloadFactor.Value,
+			"NeuralOverloadDecayRate" => plugin._neuralOverloadDecayRate.Value,
 			"CapacitySeconds" => plugin._maxEnergySeconds.Value,
 			"RechargeSeconds" => plugin._rechargeSeconds.Value,
 			"MinEnergySeconds" => plugin._minEnergySeconds.Value,
@@ -970,6 +990,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			case "CyberpsychosisKillOnEmpty": plugin._cyberpsychosisKillOnEmpty.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
 			case "CyberpsychosisLockoutSeconds": plugin._cyberpsychosisLockoutSeconds.Value = ParseFiniteFloat(value); break;
 			case "CoinRedirectDelaySeconds": plugin._coinRedirectDelaySeconds.Value = ParseFiniteFloat(value); break;
+			case "NeuralOverloadBaseChance": plugin._neuralOverloadBaseChance.Value = ParseFiniteFloat(value); break;
+			case "NeuralOverloadFactor": plugin._neuralOverloadFactor.Value = ParseFiniteFloat(value); break;
+			case "NeuralOverloadDecayRate": plugin._neuralOverloadDecayRate.Value = ParseFiniteFloat(value); break;
 			case "CapacitySeconds": plugin._maxEnergySeconds.Value = ParseFiniteFloat(value); break;
 			case "RechargeSeconds": plugin._rechargeSeconds.Value = ParseFiniteFloat(value); break;
 			case "MinEnergySeconds": plugin._minEnergySeconds.Value = ParseFiniteFloat(value); break;
@@ -1540,6 +1563,12 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 				float maxEnergy = Mathf.Clamp(_maxEnergySeconds.Value, 1f, 60f);
 				float rechargeRate = maxEnergy / Mathf.Clamp(_rechargeSeconds.Value, 1f, 120f);
 				_energyRemaining = Mathf.Min(maxEnergy, _energyRemaining + Time.unscaledDeltaTime * rechargeRate);
+				// Neural overload decays while Sandevistan is off.
+				if (_neuralOverload > 0f)
+				{
+					_neuralOverload = Mathf.Max(0f, _neuralOverload -
+						Time.unscaledDeltaTime * _neuralOverloadDecayRate.Value);
+				}
 			}
 		}
 		UpdateGhosts();
@@ -2098,8 +2127,20 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 				: 0.02f;
 			_hasAppliedTimeSettings = false;
 			SuspendSourceBhop();
+			// Neural overload raises cyberpsychosis chance the more you spam Sandevistan.
+			// It decays while the effect is off, so the roll becomes a decision, not a flat lottery.
+			float effectiveChance = Mathf.Clamp01(
+				_neuralOverloadBaseChance.Value + _neuralOverload * _neuralOverloadFactor.Value);
 			_cyberpsychosisActive = _cyberpsychosisEnabled.Value &&
-				SandevistanEnemyBoost.NextEntropyUnitInterval() < Mathf.Clamp01(_cyberpsychosisChance.Value); // OS entropy, shared with enemy spawn designation
+				SandevistanEnemyBoost.NextEntropyUnitInterval() < effectiveChance; // OS entropy
+			if (_cyberpsychosisActive)
+			{
+				_neuralOverload = Mathf.Clamp01(_neuralOverload + 0.35f);
+			}
+			else
+			{
+				_neuralOverload = Mathf.Max(0f, _neuralOverload - 0.1f);
+			}
 			if (_cyberpsychosisActive)
 			{
 				_energyRemaining = _cyberpsychosisClip != null

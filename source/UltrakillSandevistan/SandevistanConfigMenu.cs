@@ -628,6 +628,9 @@ internal sealed class SandevistanConfigMenu
             case "Cyberpsychosis.CyberpsychosisPlayerSpeed": min = 0.4f; max = 2f; return;
             case "Cyberpsychosis.DurationSeconds": min = 1f; max = 300f; return;
             case "Cyberpsychosis.LockoutSeconds": min = 1f; max = 120f; return;
+            case "Cyberpsychosis.NeuralOverloadBaseChance": min = 0f; max = 1f; return;
+            case "Cyberpsychosis.NeuralOverloadFactor": min = 0f; max = 1f; return;
+            case "Cyberpsychosis.NeuralOverloadDecayRate": min = 0f; max = 5f; return;
             case "Cyberpsychosis.HallucinationFrequencyBonus": min = 0f; max = 100f; return;
             case "Cyberpsychosis.MaxHallucinations": min = 1f; max = 20f; return;
             case "Combat.CoinRedirectDelaySeconds": min = 0f; max = 2f; return;

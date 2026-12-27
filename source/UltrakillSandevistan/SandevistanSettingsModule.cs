@@ -287,6 +287,9 @@ public sealed class SandevistanSettingsModule : Module
             case "GlitchEffects":
             case "GlitchStrength":
             case "MinEnergySeconds":
+            case "NeuralOverloadBaseChance":
+            case "NeuralOverloadFactor":
+            case "NeuralOverloadDecayRate":
                 // These entries intentionally have no Thorn controls. Their
                 // authoritative values already live in the BepInEx ConfigFile.
                 break;
