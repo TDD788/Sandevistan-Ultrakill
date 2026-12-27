@@ -418,7 +418,7 @@ internal sealed class SandevistanEnemyAfterimage
 
         snapshot.SpawnedAt = now;
         snapshot.Lifetime = Mathf.Max(0.01f, settings.Lifetime);
-        ApplySnapshotColor(snapshot, 0f, settings, Camera.main);
+        ApplySnapshotColor(snapshot, 0f, settings, PlayerCamera);
         snapshot.Root.SetActive(true);
         _activeSnapshots.Add(snapshot);
         _lastEnemyPosition = _enemyRoot.position;
@@ -660,9 +660,15 @@ internal sealed class SandevistanEnemyAfterimage
         return _defaultMaterial != null;
     }
 
+    // ULTRAKILL's camera is not tagged MainCamera, so Camera.main is usually null.
+    private static Camera PlayerCamera =>
+    	CameraController.Instance != null && CameraController.Instance.cam != null
+    		? CameraController.Instance.cam
+    		: Camera.main;
+
     private void UpdateSnapshots(float now, SandevistanTrailSettings settings)
     {
-        Camera camera = Camera.main;
+        Camera camera = PlayerCamera;
         for (int i = _activeSnapshots.Count - 1; i >= 0; i--)
         {
             Snapshot snapshot = _activeSnapshots[i];

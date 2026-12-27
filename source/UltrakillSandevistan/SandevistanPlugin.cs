@@ -133,7 +133,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 	internal static float CoinRedirectDelaySeconds => _instance != null
 		? Mathf.Clamp(_instance._coinRedirectDelaySeconds.Value, 0f, 2f)
-		: 0.5f;
+		: 0f;
 
 	internal static bool EnemySandevistanEnabled => _instance != null && _instance._enemySandevistanEnabled.Value;
 
@@ -527,7 +527,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"When cyberpsychosis energy runs out: true = player dies (default behavior), false = forced deactivation plus a lockout cooldown.");
 		_cyberpsychosisLockoutSeconds = SandevistanConfig.Bind<float>("Cyberpsychosis", "LockoutSeconds", 20f,
 			new ConfigDescription("Seconds the player cannot reactivate Sandevistan after cyberpsychosis ends without death (only when KillOnEmpty is false).", new AcceptableValueRange<float>(1f, 120f)));
-		_coinRedirectDelaySeconds = SandevistanConfig.Bind<float>("Combat", "CoinRedirectDelaySeconds", 0.5f,
+		_coinRedirectDelaySeconds = SandevistanConfig.Bind<float>("Combat", "CoinRedirectDelaySeconds", 0f,
 			new ConfigDescription("Seconds before a coin redirect (to an enemy or the next coin) fires while Sandevistan is active. 0 keeps the game's original timing.", new AcceptableValueRange<float>(0f, 2f)));
 		_maxEnergySeconds = SandevistanConfig.Bind<float>("Energy", "CapacitySeconds", 6f,
 			new ConfigDescription("Maximum continuous activation time in seconds.", new AcceptableValueRange<float>(1f, 60f)));
@@ -1454,6 +1454,12 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			Logger.LogWarning("Another mod took control of time or physics simulation. Sandevistan is shutting down to preserve native physics.");
 			SetActive(on: false, playSound: false);
 		}
+		// Dying ends the effect, including a running cyberpsychosis; otherwise the
+		// world stays slowed on the death screen and after the respawn.
+		if (IsActive && IsLocalPlayerDead())
+		{
+			SetActive(on: false, playSound: true);
+		}
 		if (IsActive && (_player == null || !_player.activeInHierarchy))
 		{
 			SetActive(on: false, playSound: false);
@@ -2068,6 +2074,10 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			if (!EnsurePlayer())
 			{
 				Logger.LogWarning("Sandevistan could not resolve the local player's Rigidbody. Activation was cancelled to avoid unstable physics.");
+				return;
+			}
+			if (IsLocalPlayerDead())
+			{
 				return;
 			}
 			if (Physics.simulationMode != SimulationMode.FixedUpdate || IsExternalTimestopperActive())
@@ -2745,6 +2755,13 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		return NewMovement.Instance;
 	}
 
+	private static bool IsLocalPlayerDead()
+	{
+		Component movement = ResolveLocalMovement();
+		return (movement is PlatformerMovement platformer && platformer.dead) ||
+			(movement is NewMovement player && player.dead);
+	}
+
 	private bool PlayerActorNeedsRefresh()
 	{
 		Component current = ResolveLocalMovement();
@@ -2769,8 +2786,14 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			_playerRenderers = null;
 			_playerCamera = null;
 			_playerModelRoot = null;
+			if (!SandevistanPlayerVelocityScaler.Bind(movement))
+			{
+				// Retry on the next call instead of treating an unbound player as ready.
+				_player = null;
+				return false;
+			}
 			_player = actor;
-			return SandevistanPlayerVelocityScaler.Bind(movement);
+			return true;
 		}
 
 		return true;

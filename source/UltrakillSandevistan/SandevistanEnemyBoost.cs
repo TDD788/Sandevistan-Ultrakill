@@ -118,6 +118,18 @@ internal sealed class SandevistanEnemyBoost : MonoBehaviour
             _projectileTrail = new SandevistanRibbon(lines: 1, skipNewest: 0);
         }
         _lastFactor = Factor;
+        // Restore() divides by this factor, so a body already in flight must be
+        // converted on the way in or it crawls and then stops dead on the way out.
+        if (_lastFactor > 0.0001f)
+        {
+        	foreach (Rigidbody body in _gravityBodies)
+        	{
+        		if (body != null && !body.isKinematic)
+        		{
+        			body.velocity *= _lastFactor;
+        		}
+        	}
+        }
         if (!Active.Contains(this))
         {
             Active.Add(this);

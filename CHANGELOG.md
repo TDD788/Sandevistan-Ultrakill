@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Player jump/wall-jump/launch timers run on the player clock with their vanilla durations.
+- Repeated delayed calls with the same name no longer cancel each other.
+- Dying ends Sandevistan (and cyberpsychosis) and it cannot be activated while dead.
+- Boosted enemies already in flight keep their speed when the effect starts.
+- Enemy afterimage distance fade uses the player camera.
+- A failed player bind is retried instead of being treated as ready.
+- Config menu numeric fields accept decimals (dot or comma).
+- Coin redirect delay now defaults to 0 (original game timing).
+
 ## 3.4.3 -- 2026-12-25
 
 ### Fixed

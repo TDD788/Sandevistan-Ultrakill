@@ -112,6 +112,8 @@ public partial class SandevistanPlugin
 				HarmonyMethod transpiler = new HarmonyMethod(
 					typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerTimeReads)));
 				_harmony.Patch(method, transpiler: transpiler);
+				_harmony.Patch(method, transpiler: new HarmonyMethod(
+					typeof(Patches).GetMethod(nameof(Patches.ReplaceMovementInvokes))));
 				patchedMethodCount++;
 				if (method.Name == "FixedUpdate")
 				{

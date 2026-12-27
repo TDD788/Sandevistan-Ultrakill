@@ -358,6 +358,34 @@ internal static class Patches
         }
     }
 
+    // Jump, WallJump and Launch release jumpCooldown/jumping through Invoke, which
+    // runs on the slowed world clock unless it is redirected to the player clock.
+    public static IEnumerable<CodeInstruction> ReplaceMovementInvokes(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo invoke = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.Invoke), new[] { typeof(string), typeof(float) });
+        MethodInfo cancel = AccessTools.Method(typeof(MonoBehaviour), nameof(MonoBehaviour.CancelInvoke), new[] { typeof(string) });
+        MethodInfo playerInvoke = AccessTools.Method(typeof(Patches), nameof(InvokePlayer));
+        MethodInfo playerCancel = AccessTools.Method(typeof(Patches), nameof(CancelPlayerArmamentInvoke));
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)
+            {
+                if (Equals(instruction.operand, invoke))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerInvoke;
+                }
+                else if (Equals(instruction.operand, cancel))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = playerCancel;
+                }
+            }
+            yield return instruction;
+        }
+    }
+
     public static IEnumerable<CodeInstruction> ReplaceBloodTimeReads(
         IEnumerable<CodeInstruction> instructions)
     {
@@ -491,8 +519,6 @@ internal static class Patches
         {
             return;
         }
-        // Unity keeps at most one pending Invoke with a given method name.
-        CancelPendingPlayerInvokes(behaviour, methodName);
         if (!SandevistanPlugin.IsActive)
         {
             behaviour.Invoke(methodName, time);

@@ -55,6 +55,8 @@ internal sealed class SandevistanConfigMenu
     private CursorLockMode _previousLock;
     private bool _previousCursor;
     private bool _typing;
+    private string _editId;
+    private string _editText;
     private bool _previousPaused;
     private bool _previousAudioPause;
     private bool _releasePending;
@@ -526,13 +528,11 @@ internal sealed class SandevistanConfigMenu
                 SandevistanConfig.Set(section, key, next);
                 number = next;
             }
-            GUI.SetNextControlName("sandevistan.num." + section + "." + key);
-            string numText = GUI.TextField(new Rect(controlRect.x + 196f, controlRect.y + 2f, 58f, 24f), number.ToString("0.###", CultureInfo.InvariantCulture), _field);
-            if (numText != number.ToString("0.###", CultureInfo.InvariantCulture) && float.TryParse(numText, NumberStyles.Float, CultureInfo.InvariantCulture, out float typed))
+            string numText = NumberField(controlRect, "sandevistan.num." + section + "." + key, number.ToString("0.###", CultureInfo.InvariantCulture));
+            if (numText != null && float.TryParse(numText.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float typed) &&
+                typed >= min && typed <= max && !Mathf.Approximately(typed, number))
             {
-                typed = Mathf.Clamp(typed, min, max);
-                if (!Mathf.Approximately(typed, number))
-                    SandevistanConfig.Set(section, key, typed);
+                SandevistanConfig.Set(section, key, typed);
             }
         }
         else if (valueType == typeof(int))
@@ -549,13 +549,11 @@ internal sealed class SandevistanConfigMenu
                 SandevistanConfig.Set(section, key, next);
                 number = next;
             }
-            GUI.SetNextControlName("sandevistan.num." + section + "." + key);
-            string numText = GUI.TextField(new Rect(controlRect.x + 196f, controlRect.y + 2f, 58f, 24f), number.ToString(), _field);
-            if (numText != number.ToString() && int.TryParse(numText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int typed))
+            string numText = NumberField(controlRect, "sandevistan.num." + section + "." + key, number.ToString());
+            if (numText != null && int.TryParse(numText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int typed) &&
+                typed >= (int)min && typed <= (int)max && typed != number)
             {
-                typed = Mathf.Clamp(typed, (int)min, (int)max);
-                if (typed != number)
-                    SandevistanConfig.Set(section, key, typed);
+                SandevistanConfig.Set(section, key, typed);
             }
         }
         else if (section == "Trail" && key == "VisualPreset")
@@ -598,6 +596,24 @@ internal sealed class SandevistanConfigMenu
             SandevistanConfig.Reset(section, key);
             _notice = "Reset: " + name;
         }
+    }
+
+    // While focused, the field shows the raw text so partial input such as "0." or
+    // an empty box survives the next repaint. Returns null when it is not focused.
+    private string NumberField(Rect controlRect, string name, string current)
+    {
+        bool focused = GUI.GetNameOfFocusedControl() == name;
+        GUI.SetNextControlName(name);
+        string shown = focused && _editId == name ? _editText : current;
+        string edited = GUI.TextField(new Rect(controlRect.x + 196f, controlRect.y + 2f, 58f, 24f), shown, _field);
+        if (!focused)
+        {
+            if (_editId == name) _editId = null;
+            return null;
+        }
+        _editId = name;
+        _editText = edited;
+        return edited;
     }
 
     private static void GetRange(string section, string key, bool integer, out float min, out float max)

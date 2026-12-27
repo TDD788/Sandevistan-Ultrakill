@@ -38,8 +38,8 @@ internal static class SandevistanGroundState
     // Unity's MonoBehaviour.Invoke timers run on Time.timeScale. NewMovement uses
     // Invoke("JumpReady", 0.2) and Invoke("NotJumping", 0.25); at 1% world speed
     // those fire ~20-25 real seconds later, which keeps jumpCooldown/jumping stuck.
-    private const float JumpCooldownPlayerSeconds = 0.2f;
-    private const float JumpingPlayerSeconds = 0.25f;
+    private const float JumpCooldownPlayerSeconds = 0.55f;
+    private const float JumpingPlayerSeconds = 0.55f;
 
     internal static bool IsGrounded { get; private set; }
     internal static float GroundDistance { get; private set; } = -1f;
