@@ -258,6 +258,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 	private SandevistanConfig.ConfigEntry<float> _cameraFovIntensity;
 	private SandevistanConfig.ConfigEntry<int> _visualQuality;
 	private SandevistanConfig.ConfigEntry<float> _temporalFilterStrength;
+	private SandevistanConfig.ConfigEntry<bool> _photosensitiveMode;
 	private SandevistanConfig.ConfigEntry<float> _cameraClearance;
 
 	private SandevistanConfig.ConfigEntry<string> _temporalFilterColor;
@@ -601,6 +602,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			new ConfigDescription("Visual quality: 1 low, 2 balanced, 3 high, 4 ultra. Controls trail density, snapshot count, and afterimage detail. Higher values use more memory.", new AcceptableValueRange<int>(1, 4)));
 		_temporalFilterStrength = SandevistanConfig.Bind<float>("Visuals", "TemporalFilterStrength", 0.32f,
 			new ConfigDescription("Strength of the camera-space temporal perception filter. Set to zero to disable its intensity.", new AcceptableValueRange<float>(0f, 0.5f)));
+		_photosensitiveMode = SandevistanConfig.Bind<bool>("Visuals", "PhotosensitiveMode", false,
+			"Reduce flashing and strobing effects during cyberpsychosis for photosensitive players.");
 		_cameraClearance = SandevistanConfig.Bind<float>("Camera", "AfterimageCameraClearance", 0.45f,
 			new ConfigDescription("Hide afterimage geometry that overlaps the camera's immediate space.", new AcceptableValueRange<float>(0.1f, 1.5f)));
 		_temporalFilterColor = SandevistanConfig.Bind<string>("Visuals", "TemporalFilterColor", "#3CE87C", "Camera filter tint (hex, Edgerunners green).");
@@ -684,6 +687,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("CameraFov", _cameraFovIntensity);
 		TrackConfigEntry("VisualQuality", _visualQuality, ApplyVisualSettings);
 		TrackConfigEntry("TemporalFilterStrength", _temporalFilterStrength);
+		TrackConfigEntry("PhotosensitiveMode", _photosensitiveMode);
 		TrackConfigEntry("CameraClearance", _cameraClearance);
 		TrackConfigEntry("TemporalFilterColor", _temporalFilterColor, ApplyVisualSettings);
 		TrackConfigEntry("WorldAmbientColor", _worldAmbientColor, ApplyVisualSettings);
@@ -933,6 +937,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"CameraFov" => plugin._cameraFovIntensity.Value,
 			"VisualQuality" => plugin._visualQuality.Value,
 			"TemporalFilterStrength" => plugin._temporalFilterStrength.Value,
+			"PhotosensitiveMode" => plugin._photosensitiveMode.Value,
 			"CameraClearance" => plugin._cameraClearance.Value,
 			"TemporalFilterColor" => plugin._temporalFilterColor.Value,
 			"WorldAmbientColor" => plugin._worldAmbientColor.Value,
@@ -1023,6 +1028,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			case "CameraFov": plugin._cameraFovIntensity.Value = ParseFiniteFloat(value); break;
 			case "VisualQuality": plugin._visualQuality.Value = ParseIntInvariant(value); break;
 			case "TemporalFilterStrength": plugin._temporalFilterStrength.Value = ParseFiniteFloat(value); break;
+			case "PhotosensitiveMode": plugin._photosensitiveMode.Value = Convert.ToBoolean(value, CultureInfo.InvariantCulture); break;
 			case "CameraClearance": plugin._cameraClearance.Value = ParseFiniteFloat(value); break;
 			case "TemporalFilterColor": plugin._temporalFilterColor.Value = value is Color colorTemporalFilterColor ? "#" + ColorUtility.ToHtmlStringRGB(colorTemporalFilterColor) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
 			case "WorldAmbientColor": plugin._worldAmbientColor.Value = value is Color colorWorldAmbientColor ? "#" + ColorUtility.ToHtmlStringRGB(colorWorldAmbientColor) : Convert.ToString(value, CultureInfo.InvariantCulture); break;
@@ -1612,6 +1618,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		float amount = CyberFxAmount();
 		float progress = PsychoProgress();
 		_cyberFx.Tick(PsychoActive && !paused, progress);
+		_cyberFx.Photosensitive = _photosensitiveMode.Value;
 
 		float split = 0f;
 		float tear = 0f;

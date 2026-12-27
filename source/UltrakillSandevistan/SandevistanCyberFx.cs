@@ -37,6 +37,7 @@ internal sealed class SandevistanCyberFx
 	private int _cachedTitleTick = -1;
 	private float _cachedTitleAmount = -1f;
 	private string _cachedTitleText = "CYBERPSYCHOSIS";
+	internal bool Photosensitive { get; set; }
 
 	private static uint HashStep(ref uint state)
 	{
@@ -80,6 +81,16 @@ internal sealed class SandevistanCyberFx
 			SandevistanFx.Punch(_beatPhase, 0.05f, 0.25f),
 			0.7f * SandevistanFx.Punch(_beatPhase - 0.22f, 0.05f, 0.25f));
 
+		if (Photosensitive)
+		{
+			// Photosensitive mode: no seizure-like spasms, no rapid flashing.
+			Spasm = 0f;
+			_nextSpasm = float.MaxValue;
+			_spasmEnd = 0f;
+			Heartbeat = 0f;
+			_beatPhase = 0f;
+			return;
+		}
 		if (now >= _nextSpasm)
 		{
 			_spasmEnd = now + 0.45f;
@@ -126,6 +137,27 @@ internal sealed class SandevistanCyberFx
 		Color previous = GUI.color;
 		float width = Screen.width;
 		float height = Screen.height;
+
+		if (Photosensitive)
+		{
+			// Photosensitive mode: soft static red vignette, no flashing bars,
+			// no shaking title, no intrusive messages. The episode is still
+			// readable but does not strobe.
+			GUI.color = new Color(0.9f, 0f, 0.12f, amount * 0.25f);
+			GUI.DrawTexture(new Rect(0f, 0f, width, height), _vignette);
+
+			Label(new Rect(width * 0.5f - 120f, height * 0.08f, 240f, 46f), "CYBERPSYCHOSIS", _big, new Color(1f, 0.93f, 0.15f, amount * 0.9f));
+
+			int secondsLeft = Mathf.CeilToInt(Mathf.Max(0f, remaining));
+			if (secondsLeft != _cachedTimerSeconds)
+			{
+				_cachedTimerSeconds = secondsLeft;
+				_cachedTimerText = "FLATLINE IN " + (secondsLeft / 60).ToString("00") + ":" + (secondsLeft % 60).ToString("00");
+			}
+			Label(new Rect(0f, height * 0.16f, width, 20f), _cachedTimerText, _small, new Color(1f, 1f, 1f, amount * 0.9f));
+			GUI.color = previous;
+			return;
+		}
 
 		GUI.color = new Color(0.9f, 0f, 0.12f, amount * Mathf.Clamp01(0.35f + 0.3f * progress + 0.35f * Heartbeat));
 		GUI.DrawTexture(new Rect(0f, 0f, width, height), _vignette);
@@ -235,17 +267,31 @@ internal sealed class SandevistanCyberFx
 			return;
 		}
 		EnsureResources();
+		if (Photosensitive)
+		{
+			// Photosensitive mode: static low-breath red, no pulsing flash.
+			Color previous = GUI.color;
+			GUI.color = new Color(1f, 0f, 0.1f, amount * 0.3f);
+			GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _vignette);
+			GUI.color = previous;
+			return;
+		}
 		float urgency = 1f - Mathf.Clamp01(breath / 0.2f);
 		float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Mathf.Lerp(6f, 12f, urgency));
-		Color previous = GUI.color;
+		Color previous2 = GUI.color;
 		GUI.color = new Color(1f, 0f, 0.1f, amount * Mathf.Clamp01(0.3f + 0.3f * urgency + 0.35f * pulse));
 		GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _vignette);
-		GUI.color = previous;
+		GUI.color = previous2;
 	}
 
 	/// <summary>Two soft blinks right after switching on or off.</summary>
 	internal void DrawFlicker(float amount, float age, Color color)
 	{
+		if (Photosensitive)
+		{
+			// Photosensitive mode: no flicker at all.
+			return;
+		}
 		const float duration = 0.28f;
 		if (amount <= 0.01f || age >= duration || (int)(age / 0.07f) % 2 != 0)
 		{

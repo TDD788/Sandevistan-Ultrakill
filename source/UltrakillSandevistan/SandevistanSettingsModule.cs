@@ -290,6 +290,7 @@ public sealed class SandevistanSettingsModule : Module
             case "NeuralOverloadBaseChance":
             case "NeuralOverloadFactor":
             case "NeuralOverloadDecayRate":
+            case "PhotosensitiveMode":
                 // These entries intentionally have no Thorn controls. Their
                 // authoritative values already live in the BepInEx ConfigFile.
                 break;

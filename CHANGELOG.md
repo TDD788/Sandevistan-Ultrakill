@@ -14,6 +14,7 @@
 - Minimum energy to activate: Sandevistan won't turn on below `MinEnergySeconds` (default 1s), preventing activation with a nearly-empty reserve.
 - Neural overload replaces the flat 5 % cyberpsychosis roll: chance climbs with repeated activation (`NeuralOverloadBaseChance` + `overload × NeuralOverloadFactor`) and decays while Sandevistan is off (`NeuralOverloadDecayRate`).
 - Honest menu: `PlayerSpeedRatio` now really changes the player's speed while Sandevistan is active (was only affecting animations). 1.0 = real-time speed; lower values make the player move and act slower.
+- Photosensitive mode: `PhotosensitiveMode` (Visuals, default false) removes seizure-like spasms, flashing glitch bars, pulsing low-breath warnings and activation flicker during cyberpsychosis, leaving a soft static red vignette instead.
 
 ## 3.4.3 -- 2026-12-25
 
