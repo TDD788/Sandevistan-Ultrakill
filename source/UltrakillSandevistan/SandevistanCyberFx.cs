@@ -38,6 +38,9 @@ internal sealed class SandevistanCyberFx
 	private float _cachedTitleAmount = -1f;
 	private string _cachedTitleText = "CYBERPSYCHOSIS";
 	internal bool Photosensitive { get; set; }
+	// UI scale factor based on screen height (base 1080p), used to keep pixel
+	// values readable at 4K and larger.
+	private float _uiScale;
 
 	private static uint HashStep(ref uint state)
 	{
@@ -146,7 +149,7 @@ internal sealed class SandevistanCyberFx
 			GUI.color = new Color(0.9f, 0f, 0.12f, amount * 0.25f);
 			GUI.DrawTexture(new Rect(0f, 0f, width, height), _vignette);
 
-			Label(new Rect(width * 0.5f - 120f, height * 0.08f, 240f, 46f), "CYBERPSYCHOSIS", _big, new Color(1f, 0.93f, 0.15f, amount * 0.9f));
+			Label(new Rect(width * 0.5f - 120f * _uiScale, height * 0.08f, 240f * _uiScale, 46f * _uiScale), "CYBERPSYCHOSIS", _big, new Color(1f, 0.93f, 0.15f, amount * 0.9f));
 
 			int secondsLeft = Mathf.CeilToInt(Mathf.Max(0f, remaining));
 			if (secondsLeft != _cachedTimerSeconds)
@@ -154,7 +157,7 @@ internal sealed class SandevistanCyberFx
 				_cachedTimerSeconds = secondsLeft;
 				_cachedTimerText = "FLATLINE IN " + (secondsLeft / 60).ToString("00") + ":" + (secondsLeft % 60).ToString("00");
 			}
-			Label(new Rect(0f, height * 0.16f, width, 20f), _cachedTimerText, _small, new Color(1f, 1f, 1f, amount * 0.9f));
+			Label(new Rect(0f, height * 0.16f, width, 20f * _uiScale), _cachedTimerText, _small, new Color(1f, 1f, 1f, amount * 0.9f));
 			GUI.color = previous;
 			return;
 		}
@@ -193,8 +196,8 @@ internal sealed class SandevistanCyberFx
 		for (int row = 0; row < 14; row++)
 		{
 			Color color = new Color(1f, 0.2f, 0.35f, amount * _cachedColAlpha[row]);
-			Label(new Rect(14f, height * 0.25f + row * 15f, 120f, 15f), _cachedLeftCols[row], _small, color);
-			Label(new Rect(width - 90f, height * 0.25f + row * 15f, 80f, 15f), _cachedRightCols[row], _small, color);
+			Label(new Rect(14f * _uiScale, height * 0.25f + row * 15f * _uiScale, 120f * _uiScale, 15f * _uiScale), _cachedLeftCols[row], _small, color);
+			Label(new Rect(width - 90f * _uiScale, height * 0.25f + row * 15f * _uiScale, 80f * _uiScale, 15f * _uiScale), _cachedRightCols[row], _small, color);
 		}
 
 		// Title with RGB split that shakes harder with each heartbeat (corrupted once per tick).
@@ -202,7 +205,7 @@ internal sealed class SandevistanCyberFx
 		float shake = (2f * progress + 9f * Spasm) * amount;
 		float dx = ((float)_visual.NextDouble() - 0.5f) * shake;
 		float dy = ((float)_visual.NextDouble() - 0.5f) * shake;
-		Rect title = new Rect(dx, height * 0.08f + dy, width, 46f);
+		Rect title = new Rect(dx, height * 0.08f + dy, width, 46f * _uiScale);
 		int titleTick = (int)(Time.unscaledTime * 12f);
 		float titleAmount = Spasm * 0.5f;
 		if (titleTick != _cachedTitleTick || Mathf.Abs(titleAmount - _cachedTitleAmount) > 0.05f)
@@ -221,7 +224,7 @@ internal sealed class SandevistanCyberFx
 			_cachedTimerSeconds = seconds;
 			_cachedTimerText = "FLATLINE IN " + (seconds / 60).ToString("00") + ":" + (seconds % 60).ToString("00");
 		}
-		Label(new Rect(0f, title.y + 44f, width, 20f), _cachedTimerText, _small, new Color(1f, 1f, 1f, amount * 0.9f));
+		Label(new Rect(0f, title.y + 44f * _uiScale, width, 20f * _uiScale), _cachedTimerText, _small, new Color(1f, 1f, 1f, amount * 0.9f));
 
 		// Intrusive messages that pop up in random places during a spasm.
 		if (Spasm > 0f)
@@ -323,9 +326,13 @@ internal sealed class SandevistanCyberFx
 	{
 		if (_big == null)
 		{
-			_big = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+			// Scale fonts with screen height so cyberpsychosis text stays readable
+			// at 4K and larger without becoming comically large at 720p.
+			_uiScale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+			float scale = _uiScale;
+			_big = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(30f * scale), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
 			_big.normal.textColor = Color.white;
-			_small = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+			_small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(12f * scale), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
 			_small.normal.textColor = Color.white;
 		}
 		if (_vignette != null)
