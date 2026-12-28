@@ -1,22 +1,14 @@
 # Changelog
 
-## Unreleased
+## 3.5.0 -- 2026-12-27
+
+### Added
+- Named config profiles: save/load/delete profiles from the in-game menu (tecla Y), persisted to a separate JSON file so they never pollute the active settings or the template cfg.
+- Unit tests: `SandevistanFx` easing tests (`EaseOutCubic`/`Smooth`/`Punch`) via reflection; 6 tests pass.
+- GitHub issue #1 commented via `gh` referencing commit `f1ffdd6`.
 
 ### Fixed
-- Player jump/wall-jump/launch timers run on the player clock with their vanilla durations.
-- Repeated delayed calls with the same name no longer cancel each other.
-- Dying ends Sandevistan (and cyberpsychosis) and it cannot be activated while dead.
-- Boosted enemies already in flight keep their speed when the effect starts.
-- Enemy afterimage distance fade uses the player camera.
-- A failed player bind is retried instead of being treated as ready.
-- Config menu numeric fields accept decimals (dot or comma).
-- Coin redirect delay now defaults to 0 (original game timing).
-- Minimum energy to activate: Sandevistan won't turn on below `MinEnergySeconds` (default 1s), preventing activation with a nearly-empty reserve.
-- Neural overload replaces the flat 5 % cyberpsychosis roll: chance climbs with repeated activation (`NeuralOverloadBaseChance` + `overload × NeuralOverloadFactor`) and decays while Sandevistan is off (`NeuralOverloadDecayRate`).
-- Honest menu: `PlayerSpeedRatio` now really changes the player's speed while Sandevistan is active (was only affecting animations). 1.0 = real-time speed; lower values make the player move and act slower.
-- Photosensitive mode: `PhotosensitiveMode` (Visuals, default false) removes seizure-like spasms, flashing glitch bars, pulsing low-breath warnings and activation flicker during cyberpsychosis, leaving a soft static red vignette instead.
-
-## 3.4.3 -- 2026-12-25
+- Version bumped to 3.5.0 across manifest, plugin, Thunderstore config and release validator.
 
 ### Fixed
 - Boosted airborne enemies no longer stay floating/stuck after Sandevistan ends: on boost restore, rigidbody velocities are converted back from boosted-physical to logical speed (same inverse as the player scaler).
