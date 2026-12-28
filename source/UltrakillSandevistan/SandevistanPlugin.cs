@@ -1755,7 +1755,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		float barW = 200f * scale;
 		float barH = 6f * scale;
 		float x = (Screen.width - barW) * 0.5f;
-		float y = Screen.height - 50f * scale;
+		// Posicionada por encima de la barra de vida (más arriba que el borde inferior de pantalla).
+		float y = Screen.height - 130f * scale;
 
 		float capacity = _maxEnergySeconds.Value > 0f ? _maxEnergySeconds.Value : 6f;
 		float pct = capacity > 0f ? Mathf.Clamp01(_energyRemaining / capacity) : 0f;
