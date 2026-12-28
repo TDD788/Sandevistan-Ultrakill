@@ -287,7 +287,6 @@ public sealed class SandevistanSettingsModule : Module
             case "GlitchEffects":
             case "GlitchStrength":
             case "MinEnergySeconds":
-            case "EnergyBarStyle":
             case "NeuralOverloadBaseChance":
             case "NeuralOverloadFactor":
             case "NeuralOverloadDecayRate":

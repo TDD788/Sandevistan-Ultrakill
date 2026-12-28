@@ -31,6 +31,8 @@
     <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameManagedDirectory)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>$(GameManagedDirectory)/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(GameManagedDirectory)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(GameManagedDirectory)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>$(GameManagedDirectory)/UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <ItemGroup Condition="'$(BepInExCoreDirectory)' != ''">
     <Reference Include="BepInEx"><HintPath>$(BepInExCoreDirectory)/BepInEx.dll</HintPath><Private>false</Private></Reference>
