@@ -331,6 +331,9 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 
 	private float _energyRemaining;
 
+	// "Sandevistan" (actual, rectos y color-coded) o "Ultrakill" (barra delgada, estilo HUD del juego).
+	private SandevistanConfig.ConfigEntry<string> _energyBarStyle;
+
 	private bool _warnedSnapshotFailure;
 
 	private Harmony _harmony;
@@ -552,6 +555,8 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			new ConfigDescription("Time required to fully recharge the energy reserve.", new AcceptableValueRange<float>(1f, 120f)));
 		_minEnergySeconds = SandevistanConfig.Bind<float>("Energy", "MinEnergySeconds", 1f,
 			new ConfigDescription("Minimum energy required to activate Sandevistan. Prevents activating with a nearly-empty reserve.", new AcceptableValueRange<float>(0f, 60f)));
+		_energyBarStyle = SandevistanConfig.Bind<string>("Energy", "EnergyBarStyle", "Ultrakill",
+			"Style of the on-screen energy bar. \"Ultrakill\" draws a thin game-like HUD bar; \"Sandevistan\" draws the classic rounded bar.");
 		_trailInterval = SandevistanConfig.Bind<float>("Trail", "SampleInterval", 0.03f,
 			new ConfigDescription("Real-time interval between afterimage samples, in seconds. Higher = better performance.", new AcceptableValueRange<float>(0.02f, 0.2f)));
 		_fadeDuration = SandevistanConfig.Bind<float>("Trail", "AfterimageLifetime", 1.2f,
@@ -661,6 +666,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		TrackConfigEntry("CapacitySeconds", _maxEnergySeconds);
 		TrackConfigEntry("RechargeSeconds", _rechargeSeconds);
 		TrackConfigEntry("MinEnergySeconds", _minEnergySeconds);
+		TrackConfigEntry("EnergyBarStyle", _energyBarStyle);
 		TrackConfigEntry("SampleInterval", _trailInterval, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageLifetime", _fadeDuration, ApplyVisualSettings);
 		TrackConfigEntry("AfterimageCount", _maxGhosts, ApplyVisualSettings);
@@ -911,6 +917,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			"CapacitySeconds" => plugin._maxEnergySeconds.Value,
 			"RechargeSeconds" => plugin._rechargeSeconds.Value,
 			"MinEnergySeconds" => plugin._minEnergySeconds.Value,
+			"EnergyBarStyle" => plugin._energyBarStyle.Value,
 			"SampleInterval" => plugin._trailInterval.Value,
 			"AfterimageLifetime" => plugin._fadeDuration.Value,
 			"AfterimageCount" => plugin._maxGhosts.Value,
@@ -1002,6 +1009,7 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 			case "CapacitySeconds": plugin._maxEnergySeconds.Value = ParseFiniteFloat(value); break;
 			case "RechargeSeconds": plugin._rechargeSeconds.Value = ParseFiniteFloat(value); break;
 			case "MinEnergySeconds": plugin._minEnergySeconds.Value = ParseFiniteFloat(value); break;
+			case "EnergyBarStyle": plugin._energyBarStyle.Value = Convert.ToString(value, CultureInfo.InvariantCulture); break;
 			case "SampleInterval": plugin._trailInterval.Value = ParseFiniteFloat(value); break;
 			case "AfterimageLifetime": plugin._fadeDuration.Value = ParseFiniteFloat(value); break;
 			case "AfterimageCount": plugin._maxGhosts.Value = ParseIntInvariant(value); break;
@@ -1718,8 +1726,56 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		DrawActivationPulse();
 		EnsureHudStyles();
 		DrawActivationBanner();
-		DrawEnergyBar();
+		// With Thorn present and our own config active, show the game-like
+		// Ultrakill-style bar by default; keep the classic bar as an option.
+		if (_energyBarStyle != null && _energyBarStyle.Value == "Sandevistan")
+		{
+			DrawEnergyBar();
+		}
+		else
+		{
+			DrawUltrakillStyleEnergyBar();
+		}
 		_configMenu?.Draw();
+	}
+
+	/// <summary>Thin game-like HUD energy bar (Ultrakill style). Drawn only when
+	/// EnergyBarStyle == "Ultrakill"; otherwise the classic bar is used.</summary>
+	private void DrawUltrakillStyleEnergyBar()
+	{
+		if (Event.current.type != EventType.Repaint)
+		{
+			return;
+		}
+		if (_energyBarStyle.Value != "Ultrakill")
+		{
+			return;
+		}
+		float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+		float barW = 200f * scale;
+		float barH = 6f * scale;
+		float x = (Screen.width - barW) * 0.5f;
+		float y = Screen.height - 50f * scale;
+
+		float capacity = _maxEnergySeconds.Value > 0f ? _maxEnergySeconds.Value : 6f;
+		float pct = capacity > 0f ? Mathf.Clamp01(_energyRemaining / capacity) : 0f;
+
+		Color fill = pct > 0.5f
+			? new Color(0.2f, 0.85f, 1f, 0.95f)
+			: (pct > 0.25f ? new Color(1f, 0.75f, 0.1f, 0.95f) : new Color(1f, 0.15f, 0.2f, 0.95f));
+
+		// Background (thin dark track).
+		DrawHudRect(new Rect(x, y, barW, barH), new Color(0f, 0f, 0f, 0.45f));
+		// Border (1px).
+		DrawHudRect(new Rect(x, y, barW, 1f * scale), new Color(0.2f, 0.85f, 1f, 0.6f));
+		DrawHudRect(new Rect(x, y + barH - 1f * scale, barW, 1f * scale), new Color(0.2f, 0.85f, 1f, 0.6f));
+		DrawHudRect(new Rect(x, y, 1f * scale, barH), new Color(0.2f, 0.85f, 1f, 0.6f));
+		DrawHudRect(new Rect(x + barW - 1f * scale, y, 1f * scale, barH), new Color(0.2f, 0.85f, 1f, 0.6f));
+		// Fill.
+		DrawHudRect(new Rect(x, y, barW * pct, barH), fill);
+		// Label (small, below the bar).
+		string label = Mathf.CeilToInt(_energyRemaining).ToString() + "s / " + Mathf.CeilToInt(capacity).ToString() + "s";
+		DrawHudText(new Rect(x, y - 14f * scale, barW, 12f * scale), label, _energyBarTextStyle, Color.white);
 	}
 
 

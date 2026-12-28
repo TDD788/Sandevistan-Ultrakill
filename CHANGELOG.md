@@ -6,6 +6,7 @@
 - Named config profiles: save/load/delete profiles from the in-game menu (tecla Y), persisted to a separate JSON file so they never pollute the active settings or the template cfg.
 - Unit tests: `SandevistanFx` easing tests (`EaseOutCubic`/`Smooth`/`Punch`) via reflection; 6 tests pass.
 - GitHub issue #1 commented via `gh` referencing commit `f1ffdd6`.
+- Ultrakill-style energy bar: thin game-like HUD bar at the bottom center (default), selectable via `EnergyBarStyle` ("Ultrakill" or "Sandevistan") in the Energy section. When Thorn is present and our own config is active, the classic bar is replaced by this one.
 
 ### Fixed
 - Version bumped to 3.5.0 across manifest, plugin, Thunderstore config and release validator.
