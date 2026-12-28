@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Sandevistan.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Assembly bajo prueba (build previo con build.sh; se carga por nombre en runtime). -->
+    <Reference Include="Sandevistan" HintPath="../bin/Release/netstandard2.1/Sandevistan.dll" Private="true" />
+    <!-- Dependencias de runtime de Sandevistan.dll, copiadas al directorio de salida para que se resuelvan. -->
+    <None Include="../../../ULTRAKILL/ULTRAKILL_Data/Managed/UnityEngine.CoreModule.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../ULTRAKILL/ULTRAKILL_Data/Managed/UnityEngine.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../ULTRAKILL/BepInEx/core/BepInEx.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../ULTRAKILL/BepInEx/core/0Harmony.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../ULTRAKILL/BepInEx/plugins/end_4-Thorn_Core/Thorn_Core/ThornClient.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../ULTRAKILL/ULTRAKILL_Data/Managed/Assembly-CSharp.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

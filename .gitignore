@@ -1,6 +1,8 @@
 # Build output
 source/bin/
 source/obj/
+source/Sandevistan.Tests/bin/
+source/Sandevistan.Tests/obj/
 out/
 
 # Local diagnostics and tooling
