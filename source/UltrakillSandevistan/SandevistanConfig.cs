@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
+using System.Text;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -257,6 +258,229 @@ internal static class SandevistanConfig
         catch
         {
         }
+    }
+
+    // --- Named config profiles (stored in a separate JSON file so they never
+    // pollute the active settings or the template cfg validated on release) ---
+    private static string ProfilesPath
+    {
+        get
+        {
+            string dir = _config != null
+                ? Path.GetDirectoryName(_config.ConfigFilePath) ?? BepInEx.Paths.ConfigPath
+                : BepInEx.Paths.ConfigPath;
+            return Path.Combine(dir, "com.sadevgod.sandevistan.profiles.json");
+        }
+    }
+
+    /// <summary>Snapshot of every current config entry, saved under <paramref name="name"/>.</summary>
+    public static void SaveProfile(string name)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var all = GetAllEntries();
+            var profiles = JsonToProfiles(FileExists(ProfilesPath) ? File.ReadAllText(ProfilesPath) : null);
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var e in all)
+                values[e.Section + "." + e.Key] = e.Value;
+            profiles[name.Trim()] = values;
+            File.WriteAllText(ProfilesPath, ProfilesToJson(profiles));
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[Sandevistan] Save profile failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Applies a saved profile's values to the active config and saves it.</summary>
+    public static void LoadProfile(string name)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var profiles = JsonToProfiles(FileExists(ProfilesPath) ? File.ReadAllText(ProfilesPath) : null);
+            if (!profiles.TryGetValue(name.Trim(), out var values)) return;
+            foreach (var kv in values)
+            {
+                int dot = kv.Key.IndexOf('.');
+                if (dot < 0) continue;
+                TrySetFromString(kv.Key.Substring(0, dot), kv.Key.Substring(dot + 1), kv.Value);
+            }
+            Save();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[Sandevistan] Load profile failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Removes a saved profile.</summary>
+    public static void DeleteProfile(string name)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var profiles = JsonToProfiles(FileExists(ProfilesPath) ? File.ReadAllText(ProfilesPath) : null);
+            if (!profiles.Remove(name.Trim())) return;
+            File.WriteAllText(ProfilesPath, ProfilesToJson(profiles));
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[Sandevistan] Delete profile failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Saved profile names, sorted.</summary>
+    public static List<string> ListProfiles()
+    {
+        try
+        {
+            if (!FileExists(ProfilesPath)) return new List<string>();
+            var profiles = JsonToProfiles(File.ReadAllText(ProfilesPath));
+            var names = new List<string>(profiles.Keys);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return names;
+        }
+        catch
+        {
+            return new List<string>();
+        }
+    }
+
+    private static bool FileExists(string path)
+    {
+        try { return File.Exists(path); } catch { return false; }
+    }
+
+    private static string JsonEscape(string s)
+    {
+        var sb = new StringBuilder();
+        foreach (char c in s)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string ProfilesToJson(Dictionary<string, Dictionary<string, string>> profiles)
+    {
+        var sb = new StringBuilder();
+        sb.Append("{ \"profiles\": {");
+        bool first = true;
+        foreach (var kv in profiles)
+        {
+            if (!first) sb.Append(',');
+            first = false;
+            sb.Append('"').Append(JsonEscape(kv.Key)).Append("\": {");
+            bool first2 = true;
+            foreach (var kv2 in kv.Value)
+            {
+                if (!first2) sb.Append(',');
+                first2 = false;
+                sb.Append('"').Append(JsonEscape(kv2.Key)).Append("\": \"").Append(JsonEscape(kv2.Value)).Append('"');
+            }
+            sb.Append('}');
+        }
+        sb.Append("} }");
+        return sb.ToString();
+    }
+
+    private static Dictionary<string, Dictionary<string, string>> JsonToProfiles(string json)
+    {
+        var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(json)) return result;
+        int p = 0;
+        SkipWhitespace(json, ref p);
+        ExpectChar(json, ref p, '{');
+        SkipWhitespace(json, ref p);
+        ReadString(json, ref p); // "profiles"
+        SkipWhitespace(json, ref p);
+        ExpectChar(json, ref p, ':');
+        SkipWhitespace(json, ref p);
+        ExpectChar(json, ref p, '{');
+        SkipWhitespace(json, ref p);
+        while (p < json.Length && json[p] != '}')
+        {
+            string name = ReadString(json, ref p);
+            SkipWhitespace(json, ref p);
+            ExpectChar(json, ref p, ':');
+            SkipWhitespace(json, ref p);
+            ExpectChar(json, ref p, '{');
+            SkipWhitespace(json, ref p);
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            while (p < json.Length && json[p] != '}')
+            {
+                string key = ReadString(json, ref p);
+                SkipWhitespace(json, ref p);
+                ExpectChar(json, ref p, ':');
+                SkipWhitespace(json, ref p);
+                string val = ReadString(json, ref p);
+                values[key] = val;
+                SkipWhitespace(json, ref p);
+                if (p < json.Length && json[p] == ',') { p++; continue; }
+                break;
+            }
+            ExpectChar(json, ref p, '}');
+            result[name] = values;
+            SkipWhitespace(json, ref p);
+            if (p < json.Length && json[p] == ',') { p++; continue; }
+            break;
+        }
+        ExpectChar(json, ref p, '}');
+        return result;
+    }
+
+    private static void SkipWhitespace(string json, ref int p)
+    {
+        while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
+    }
+
+    private static void ExpectChar(string json, ref int p, char c)
+    {
+        SkipWhitespace(json, ref p);
+        if (p < json.Length && json[p] == c) p++;
+    }
+
+    private static string ReadString(string json, ref int p)
+    {
+        SkipWhitespace(json, ref p);
+        var sb = new StringBuilder();
+        if (p < json.Length && json[p] == '"') p++;
+        while (p < json.Length && json[p] != '"')
+        {
+            char c = json[p++];
+            if (c == '\\' && p < json.Length)
+            {
+                char esc = json[p++];
+                sb.Append(esc switch
+                {
+                    '"' => '"',
+                    '\\' => '\\',
+                    '/' => '/',
+                    'b' => '\b',
+                    'f' => '\f',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    _ => esc
+                });
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+        if (p < json.Length && json[p] == '"') p++;
+        return sb.ToString();
     }
 
     public sealed class ConfigEntry<T>

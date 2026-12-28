@@ -47,6 +47,8 @@ internal sealed class SandevistanConfigMenu
     private Texture2D _white, _fieldBack;
     private string _capturing;
     private Vector2 _scroll;
+    private Vector2 _profileScroll;
+    private string _newProfileName = "";
     private string _section = "Controls";
     private string _search = "";
     private string _notice = "";
@@ -266,6 +268,7 @@ internal sealed class SandevistanConfigMenu
 
     private string PreviewSection()
     {
+        if (_section == "Profiles") return "";
         if (_search.Length == 0)
         {
             return _section;
@@ -387,6 +390,37 @@ internal sealed class SandevistanConfigMenu
             // Extra gap between core, combat, presentation and technical groups.
             y += section == "Cyberpsychosis" || section == "Combat" || section == "Audio" ? 42f : 35f;
         }
+
+        // Pestaña especial "Profiles" (no es una sección de config): gestiona perfiles con nombre.
+        bool profilesSelected = _section == "Profiles";
+        Rect profilesRect = new Rect(area.x, y, area.width, 32f);
+        _tabHover.TryGetValue("Profiles", out float profilesHover);
+        if (Event.current.type == EventType.Repaint)
+        {
+            profilesHover = Mathf.MoveTowards(profilesHover, profilesRect.Contains(Event.current.mousePosition) ? 1f : 0f, Time.unscaledDeltaTime * 8f);
+            _tabHover["Profiles"] = profilesHover;
+        }
+        CutPanel(profilesRect, profilesSelected ? new Color(0.16f, 0.17f, 0.24f, 1f) : Color.Lerp(Panel, new Color(0.14f, 0.19f, 0.28f, 1f), profilesHover), 8f);
+        Fill(new Rect(profilesRect.x, profilesRect.y, profilesSelected ? 5f : 2f + 2f * profilesHover, profilesRect.height), profilesSelected ? Yellow : Cyan);
+        if (GUI.Button(profilesRect, "", _tab) && !profilesSelected)
+        {
+            _section = "Profiles";
+            _search = "";
+            _scroll = Vector2.zero;
+            _profileScroll = Vector2.zero;
+            _sectionChangedAt = Time.unscaledTime;
+            GUI.FocusControl(null);
+        }
+        float px = profilesRect.x + 12f + 4f * profilesHover;
+        string[] picon = SandevistanUiKit.Icon("Profiles");
+        if (picon != null)
+        {
+            for (int row = 0; row < 5; row++)
+                for (int column = 0; column < 5; column++)
+                    if (picon[row][column] == '#')
+                        Fill(new Rect(px + column * 3f, profilesRect.y + 8f + row * 3f, 3f, 3f), profilesSelected ? Yellow : Cyan);
+        }
+        Text(new Rect(px + 24f, profilesRect.y, profilesRect.width, profilesRect.height), "PROFILES", _label, profilesSelected ? Yellow : Color.white);
     }
 
     private void RefreshSections()
@@ -428,6 +462,11 @@ internal sealed class SandevistanConfigMenu
 
     private void DrawRows(Rect area)
     {
+        if (_section == "Profiles")
+        {
+            DrawProfiles(area);
+            return;
+        }
         var entries = VisibleEntries();
         bool sectionChanged = entries.Exists(e => !string.Equals(e.value, e.def, StringComparison.OrdinalIgnoreCase));
         if (_search.Length == 0 && sectionChanged && Button(new Rect(area.xMax - 150f, area.y - 30f, 150f, 24f), "Reset section", Panel))
@@ -446,6 +485,57 @@ internal sealed class SandevistanConfigMenu
             DrawRow(entries[i], new Rect((1f - ease) * 24f, i * RowHeight, content.width, RowHeight - 6f));
         }
         GUI.color = tint;
+        GUI.EndScrollView();
+    }
+
+    /// <summary>Panel de perfiles con nombre: listar, cargar, borrar y guardar el config actual.</summary>
+    private void DrawProfiles(Rect area)
+    {
+        var profiles = SandevistanConfig.ListProfiles();
+        float contentHeight = 90f + profiles.Count * 36f;
+        _profileScroll = GUI.BeginScrollView(area, _profileScroll, new Rect(0f, 0f, area.width - 20f, contentHeight));
+        float y = 12f;
+        Text(new Rect(0f, y, area.width, 20f), "PROFILES", _small, Dim);
+        y += 30f;
+        foreach (string name in profiles)
+        {
+            Rect row = new Rect(0f, y, area.width - 20f, 30f);
+            bool hover = row.Contains(Event.current.mousePosition);
+            CutPanel(row, hover ? new Color(0.13f, 0.15f, 0.22f, 1f) : Panel, 8f);
+            Text(new Rect(10f, y + 5f, 220f, 20f), name, _label, Color.white);
+            if (Button(new Rect(row.xMax - 110f, y + 3f, 48f, 24f), "Load", Cyan))
+            {
+                SandevistanConfig.LoadProfile(name);
+                _notice = "Profile loaded: " + name;
+            }
+            if (Button(new Rect(row.xMax - 56f, y + 3f, 48f, 24f), "Delete", Red))
+            {
+                SandevistanConfig.DeleteProfile(name);
+                _notice = "Profile deleted: " + name;
+            }
+            y += 36f;
+        }
+        y += 12f;
+        Text(new Rect(0f, y, area.width, 20f), "Guardar perfil actual como:", _small, Dim);
+        y += 24f;
+        GUI.SetNextControlName("sandevistan.profile.name");
+        string edited = GUI.TextField(new Rect(0f, y, area.width - 110f, 26f), _newProfileName, 40, _field);
+        if (edited != _newProfileName) _newProfileName = edited;
+        if (Button(new Rect(area.width - 106f, y, 96f, 26f), "Guardar", Cyan))
+        {
+            string trim = _newProfileName.Trim();
+            if (trim.Length > 0)
+            {
+                SandevistanConfig.SaveProfile(trim);
+                _notice = "Profile saved: " + trim;
+                _newProfileName = "";
+                GUI.FocusControl(null);
+            }
+            else
+            {
+                _notice = "Nombre de perfil vacío.";
+            }
+        }
         GUI.EndScrollView();
     }
 
