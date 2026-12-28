@@ -247,6 +247,27 @@ internal static class Patches
     /// <summary>Delta time for blood healing: real-time while Sandevistan is active, world time otherwise.</summary>
     public static float BloodDeltaTime => SandevistanPlugin.IsActive ? Time.unscaledDeltaTime : Time.deltaTime;
 
+    public static void CapturePunchStaminaBeforeUpdate(WeaponCharges __instance, out float __state)
+    {
+        __state = __instance != null ? __instance.punchStamina : 0f;
+    }
+
+    public static void ApplyPlayerPunchStaminaClock(WeaponCharges __instance, float __state)
+    {
+        if (__instance == null || !SandevistanPlugin.IsActive)
+        {
+            return;
+        }
+        // Weapon charges keep the armament clock; only punch stamina regen
+        // follows the player clock so the punch arm matches player speed.
+        if (__instance.punchStamina >= 2f)
+        {
+            return;
+        }
+        __instance.punchStamina = Mathf.MoveTowards(
+            __state, 2f, SandevistanPlugin.PlayerDeltaTime * 1.25f);
+    }
+
     public static float PlatformerTimeSinceElapsed(TimeSince timeSince)
     {
         return SandevistanPlayerVelocityScaler.HasPlayerCodeScope

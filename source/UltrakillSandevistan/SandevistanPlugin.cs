@@ -419,7 +419,12 @@ public partial class SandevistanPlugin : BaseUnityPlugin
 		"Shotgun",
 		"Nailgun",
 		"RocketLauncher",
-		"Railcannon",
+		"Railcannon"
+	};
+
+	// Punch arms follow the player clock instead of the real-time weapon clock.
+	private static readonly string[] PlayerArmTypeNames =
+	{
 		"FistControl",
 		"Punch"
 	};

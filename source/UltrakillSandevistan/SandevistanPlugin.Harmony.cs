@@ -132,6 +132,7 @@ public partial class SandevistanPlugin
 		PatchKnownPlayerPhysicsTypes(gameAssembly);
 		TryPatchNewMovementValues();
 		PatchPlayerWeaponClasses(gameAssembly, skipExternalTranspilers: false);
+		PatchPlayerArmClasses(gameAssembly);
 		try
 		{
 			int coinMethods = CoinInteractionPatch.Install(_harmony);
@@ -516,6 +517,14 @@ public partial class SandevistanPlugin
 					_harmony.Patch(method,
 						transpiler: new HarmonyMethod(
 							typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerArmamentTimeReads))));
+					if (string.Equals(typeName, "WeaponCharges", StringComparison.Ordinal) && method.Name == "Update")
+					{
+						_harmony.Patch(method,
+							prefix: new HarmonyMethod(typeof(Patches).GetMethod(
+								nameof(Patches.CapturePunchStaminaBeforeUpdate))),
+							postfix: new HarmonyMethod(typeof(Patches).GetMethod(
+								nameof(Patches.ApplyPlayerPunchStaminaClock))));
+					}
 				}
 				catch (Exception exception)
 				{
@@ -526,6 +535,46 @@ public partial class SandevistanPlugin
 
 			PatchPlayerStateMachineTypes(weaponType, skipExternalTranspilers, useWeaponClock: true);
 		}
+	}
+
+	private void PatchPlayerArmClasses(Assembly gameAssembly)
+	{
+		foreach (string typeName in PlayerArmTypeNames)
+		{
+			Type armType = gameAssembly.GetType(typeName) ??
+				FindTypeBySimpleName(gameAssembly, typeName);
+			if (armType == null)
+			{
+				continue;
+			}
+
+			foreach (MethodInfo method in armType.GetMethods(
+				BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (method.IsAbstract || method.IsSpecialName || method.GetMethodBody() == null)
+				{
+					continue;
+				}
+
+				PatchPlayerVelocityScope(method);
+				PatchPlayerRigidbodyCalls(method);
+
+				try
+				{
+					_harmony.Patch(method,
+						transpiler: new HarmonyMethod(
+							typeof(Patches).GetMethod(nameof(Patches.ReplacePlayerWeaponTimeReads))));
+				}
+				catch (Exception exception)
+				{
+					Logger.LogWarning("Could not patch player arm timing " +
+						armType.Name + "." + method.Name + ": " + exception.Message);
+				}
+			}
+
+			PatchPlayerStateMachineTypes(armType, skipExternalTranspilers: false, useWeaponClock: false);
+		}
+		Logger.LogInfo("Punch arm timing follows the player clock (Feedbacker and Knuckleblaster).");
 	}
 
 	private void PatchHookArm(Assembly gameAssembly)

@@ -7,6 +7,7 @@
 - Unit tests: `SandevistanFx` easing tests (`EaseOutCubic`/`Smooth`/`Punch`) via reflection; 6 tests pass.
 - GitHub issue #1 commented via `gh` referencing commit `f1ffdd6`.
 - Ultrakill-style energy bar: automatic game HUD bar cloned from the native health bar and placed just above it. No config option; it tracks the energy reserve and hides with the HUD.
+- Knuckleblaster/Feedbacker arm timing (punch animation, cooldown and punch stamina regen) follows the player clock instead of the real-time armament clock.
 
 ### Fixed
 - Version bumped to 3.5.0 across manifest, plugin, Thunderstore config and release validator.
